@@ -1,0 +1,15 @@
+# Local configuration (contains database password)
+config/config.php
+
+# Uploaded files and logs - never commit user documents
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Editor and OS files
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
