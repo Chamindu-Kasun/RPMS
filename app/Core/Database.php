@@ -1,5 +1,8 @@
-<!-- Database connection class -->
+
 <?php
+namespace App\Core;
+
+// Database connection class
 class Database
 {
     // Holds the single, shared database connection
