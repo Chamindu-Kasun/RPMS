@@ -14,7 +14,7 @@ class AuthController
      */
     public function showLogin() 
     {
-        // If already logged in, go to dashboard
+        // If already logged in, go to dashboard immediately (before loading HTML)
         if (Auth::check()) {
             $this->redirectBasedOnRole();
         }
@@ -35,14 +35,14 @@ class AuthController
     {
         // 1. Ensure it's a POST request
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
         // 2. Verify CSRF token
         if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
             Session::setFlash('error', 'Invalid session. Please try again.');
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
@@ -53,7 +53,7 @@ class AuthController
         if (empty($email) || empty($password)) {
             Session::setFlash('error', 'Invalid email or password.');
             Session::setFlash('old_email', $email);
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
@@ -65,14 +65,14 @@ class AuthController
         if (!$user || !password_verify($password, $user['password_hash'])) {
             Session::setFlash('error', 'Invalid email or password.');
             Session::setFlash('old_email', $email);
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
         // 6. Check if active
         if ((int)$user['is_active'] !== 1) {
             Session::setFlash('error', 'Your account is inactive. Contact the coordinator.');
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
@@ -90,7 +90,7 @@ class AuthController
     {
         Auth::logout();
         Session::setFlash('error', 'You have been logged out.');
-        header('Location: /login');
+        header('Location: ' . BASE_URL . '/login');
         exit;
     }
 
@@ -102,13 +102,13 @@ class AuthController
         $role = $_SESSION['role'] ?? '';
         
         if ($role === 'STUDENT') {
-            header('Location: /student/dashboard');
+            header('Location: ' . BASE_URL . '/student/dashboard');
         } elseif ($role === 'SUPERVISOR') {
-            header('Location: /supervisor/dashboard');
+            header('Location: ' . BASE_URL . '/supervisor/dashboard');
         } elseif ($role === 'COORDINATOR') {
-            header('Location: /coordinator/dashboard');
+            header('Location: ' . BASE_URL . '/coordinator/dashboard');
         } else {
-            header('Location: /login');
+            header('Location: ' . BASE_URL . '/login');
         }
         exit;
     }

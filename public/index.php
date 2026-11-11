@@ -1,5 +1,8 @@
 <?php
 
+// Define the base path
+define('BASE_URL', '/RPMS/public');
+
 // Start the session
 require_once __DIR__ . '/../app/Core/Session.php';
 \App\Core\Session::start();

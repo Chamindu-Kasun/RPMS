@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Log in · RPMS</title>
-  <link rel="stylesheet" href="/RPMS/public/assets/css/style.css">
+  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,7 +30,7 @@
       <?php endif; ?>
 
       <!-- PHP: Point action to /login -->
-      <form class="form-grid mt-4" method="post" action="/login">
+      <form class="form-grid mt-4" method="post" action="<?= BASE_URL ?>/login">
         <!-- PHP: Output the CSRF token -->
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
 

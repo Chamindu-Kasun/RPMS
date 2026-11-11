@@ -1,4 +1,3 @@
-
 <?php
 namespace App\Models;
 
@@ -16,7 +15,7 @@ class User
         $config = require __DIR__ . '/../../config/config.php';
         
         // Connect to the database using the Database class
-        $this->db = Database::connection($config);
+        $this->db = Database::connection($config['db']); 
     }
 
     /**

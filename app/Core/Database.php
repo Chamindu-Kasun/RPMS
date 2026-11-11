@@ -1,6 +1,8 @@
-
 <?php
 namespace App\Core;
+
+// Global PDO class - Handles database connection and provides a single shared PDO instance for the application.
+use PDO;
 
 // Database connection class
 class Database
