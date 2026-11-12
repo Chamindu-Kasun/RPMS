@@ -49,6 +49,34 @@ elseif ($uri === '/logout') {
     $controller = new \App\Controllers\AuthController();
     $controller->logout();
 }
+// Student Routes
+elseif ($uri === '/student/dashboard') {
+    $controller = new \App\Controllers\DashboardController();
+    $controller->student();
+}
+elseif ($uri === '/student/project') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->project();
+}
+elseif ($uri === '/student/deadlines') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->deadlines();
+}
+// The Invite Form
+elseif ($uri === '/student/supervisor') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->inviteForm();  // <-- NEW METHOD
+}
+
+// The Directory
+elseif ($uri === '/student/supervisors-directory') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->supervisorDirectory();  // <-- NEW METHOD
+}
+elseif ($uri === '/student/meetings') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->meetings();
+}
 else {
     // Return a 404 response for unrecognized routes
     http_response_code(404);

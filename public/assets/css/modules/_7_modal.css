@@ -1,0 +1,93 @@
+/* 15. Dialog (:target) --------------------------------------------------- */
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(20, 26, 28, 0.55);
+}
+
+.dialog:target {
+  display: flex;
+}
+
+.dialog__backdrop {
+  position: absolute;
+  inset: 0;
+}
+
+.dialog__box {
+  position: relative;
+  width: 100%;
+  max-width: 36rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: var(--space-6);
+  background: var(--c-surface);
+  border-radius: var(--radius-lg);
+  border-top: 5px solid var(--c-danger-solid);
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog__box h2 {
+  font-size: var(--fs-xl);
+}
+
+/* 21. Native Dialog / Modal Styles --------------------------------------------------- */
+
+/* The main modal container */
+dialog.modal-card {
+  border: 2px solid #1a5b6b !important; 
+  border-radius: 16px !important;       
+  box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+  padding: 0;
+  max-width: 500px;
+  width: 90%;                           
+  background: #ffffff;
+  color: #333333;
+  overflow: hidden;                    
+  margin: auto;                       
+}
+
+/* Dim the background when the modal is open */
+dialog.modal-card::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+/* The header section inside the modal */
+.modal-head {
+  padding: 20px 24px;
+  border-bottom: 1px solid #eeeeee;
+  background: #fdfdfd; 
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: #1a5b6b; 
+}
+
+/* The content body */
+.modal-body {
+  padding: 24px;
+}
+
+/* The footer section */
+.modal-footer {
+  padding: 16px 24px;
+  border-top: 1px solid #eeeeee;
+  display: flex;
+  justify-content: flex-end;
+  background: #f9f9f9;
+}
+
+/* Style the close button to match the theme */
+.modal-footer .btn--secondary {
+  border: 1px solid #1a5b6b;
+  color: #1a5b6b;
+  background: transparent;
+}
