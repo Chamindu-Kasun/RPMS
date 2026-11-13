@@ -1,9 +1,85 @@
 <?php
-/**
- * Front controller: every request to RPMS enters here.
- * Routing, authentication and controllers are added from Chapter 4 onwards.
- */
-$config = require __DIR__ . '/../config/config.php';
-date_default_timezone_set($config['app']['timezone']);
 
-echo 'RPMS is running. Routing will be added in the next stage.';
+// Define the base path
+define('BASE_URL', '/RPMS/public');
+
+// Start the session
+require_once __DIR__ . '/../app/Core/Session.php';
+\App\Core\Session::start();
+
+// Autoloader: Automatically loads classes based on their namespace
+spl_autoload_register(function ($class) {
+
+    $path = str_replace('\\', '/', $class);
+    
+    $path = str_replace('App/', 'app/', $path); 
+    
+    $file = __DIR__ . '/../' . $path . '.php';
+    
+    if (file_exists($file)) {
+        require_once $file;
+    }
+});
+
+// Parse the URL path to determine the route
+$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+
+// Strip the subfolder path for local development environments
+$basePath = '/RPMS/public';
+if (strpos($uri, $basePath) === 0) {
+    $uri = substr($uri, strlen($basePath));
+}
+
+// Default to the login page if the root URL is accessed
+if ($uri === '' || $uri === '/') {
+    $uri = '/login';
+}
+
+// Route the request to the appropriate controller and method
+if ($uri === '/login') {
+    $controller = new \App\Controllers\AuthController();
+    
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $controller->login();
+    } else {
+        $controller->showLogin();
+    }
+} 
+elseif ($uri === '/logout') {
+    $controller = new \App\Controllers\AuthController();
+    $controller->logout();
+}
+// Student Routes
+elseif ($uri === '/student/dashboard') {
+    $controller = new \App\Controllers\DashboardController();
+    $controller->student();
+}
+elseif ($uri === '/student/project') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->project();
+}
+elseif ($uri === '/student/deadlines') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->deadlines();
+}
+// The Invite Form
+elseif ($uri === '/student/supervisor') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->inviteForm();  // <-- NEW METHOD
+}
+
+// The Directory
+elseif ($uri === '/student/supervisors-directory') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->supervisorDirectory();  // <-- NEW METHOD
+}
+elseif ($uri === '/student/meetings') {
+    $controller = new \App\Controllers\StudentController();
+    $controller->meetings();
+}
+else {
+    // Return a 404 response for unrecognized routes
+    http_response_code(404);
+    echo "<h1>404 - Page Not Found</h1>";
+    echo "<p>You tried to visit: " . htmlspecialchars($uri) . "</p>";
+}

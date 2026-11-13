@@ -1,0 +1,83 @@
+/* 1. Design tokens ------------------------------------------------------- */
+:root {
+  /* Colour: neutrals */
+  --c-bg: #f5f4ef;
+  --c-surface: #ffffff;
+  --c-surface-muted: #faf9f6;
+  --c-surface-sunken: #f0eee8;
+  --c-border: #dedad0;
+  --c-border-strong: #b9b4a7;
+  --c-text: #1f2629;
+  --c-text-muted: #545c60;
+  --c-text-subtle: #687074;
+
+  /* Colour: single accent (deep teal) */
+  --c-accent: #1d5c63;
+  --c-accent-hover: #154a50;
+  --c-accent-soft: #e3eeed;
+  --c-on-accent: #ffffff;
+
+  /* Colour: status system */
+  --c-neutral-bg: #ecebe6;
+  --c-neutral-fg: #3d4346;
+  --c-neutral-bd: #cfccc3;
+
+  --c-info-bg: #e5edf9;
+  --c-info-fg: #1b437f;
+  --c-info-bd: #b7cbea;
+
+  --c-warn-bg: #fcf0d8;
+  --c-warn-fg: #6e4300;
+  --c-warn-bd: #ecc982;
+
+  --c-danger-bg: #fbe6e4;
+  --c-danger-fg: #9a1d1a;
+  --c-danger-bd: #eeb3ae;
+  --c-danger-solid: #a3241f;
+  --c-danger-solid-hover: #861b17;
+
+  --c-success-bg: #e3f2e8;
+  --c-success-fg: #1c6235;
+  --c-success-bd: #a9d6b7;
+
+  --c-focus: #1d5c63;
+  --c-highlight-row: #fff7e6;
+
+  /* Typography */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-md: 1.125rem;
+  --fs-lg: 1.3125rem;
+  --fs-xl: 1.625rem;
+  --fs-2xl: 2rem;
+  --fs-stat: 2.25rem;
+
+  --lh-tight: 1.25;
+  --lh-base: 1.55;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* Misc */
+  --page-max: 75rem;
+  --side-col: 22rem;
+  --shadow-dialog: 0 18px 48px rgba(20, 26, 28, 0.28);
+  --focus-ring: 3px solid var(--c-focus);
+}
