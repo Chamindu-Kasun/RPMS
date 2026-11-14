@@ -272,6 +272,6 @@ CREATE TABLE project_status_history (
 -- Application database user (least privilege: no DROP/ALTER/GRANT)
 -- Change the password before use and put the same value in config/config.php
 -- -------------------------------------------------------------
-CREATE USER IF NOT EXISTS 'rpms_app'@'localhost' IDENTIFIED BY 'Chamindu123#';
+CREATE USER IF NOT EXISTS 'rpms_app'@'localhost' IDENTIFIED BY 'rpms_app_123';
 GRANT SELECT, INSERT, UPDATE, DELETE ON rpms.* TO 'rpms_app'@'localhost';
 FLUSH PRIVILEGES;
