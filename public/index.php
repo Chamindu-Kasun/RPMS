@@ -11,11 +11,11 @@ require_once __DIR__ . '/../app/Core/Session.php';
 spl_autoload_register(function ($class) {
 
     $path = str_replace('\\', '/', $class);
-    
-    $path = str_replace('App/', 'app/', $path); 
-    
+
+    $path = str_replace('App/', 'app/', $path);
+
     $file = __DIR__ . '/../' . $path . '.php';
-    
+
     if (file_exists($file)) {
         require_once $file;
     }
@@ -38,70 +38,77 @@ if ($uri === '' || $uri === '/') {
 // Route the request to the appropriate controller and method
 if ($uri === '/login') {
     $controller = new \App\Controllers\AuthController();
-    
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $controller->login();
     } else {
         $controller->showLogin();
     }
-} 
-elseif ($uri === '/logout') {
+} elseif ($uri === '/logout') {
     $controller = new \App\Controllers\AuthController();
     $controller->logout();
-}
-elseif ($uri === '/student/dashboard') {
+} elseif ($uri === '/student/dashboard') {
     $controller = new \App\Controllers\DashboardController();
     $controller->student();
-}
-elseif ($uri === '/student/project') {
+} elseif ($uri === '/student/project') {
     $controller = new \App\Controllers\StudentController();
     $controller->project();
-}
-elseif ($uri === '/student/deadlines') {
+} elseif ($uri === '/student/deadlines') {
     $controller = new \App\Controllers\StudentController();
     $controller->deadlines();
-}
-elseif ($uri === '/student/supervisor') {
+} elseif ($uri === '/student/supervisor') {
     $controller = new \App\Controllers\StudentController();
-    $controller->inviteForm();  
-}
-elseif ($uri === '/student/supervisors-directory') {
+    $controller->inviteForm();
+} elseif ($uri === '/student/supervisors-directory') {
     $controller = new \App\Controllers\StudentController();
     $controller->supervisorDirectory();  // 
-}
-elseif (preg_match('/^\/student\/reports\/([a-z-]+)$/', $uri, $matches)) {
+} elseif (preg_match('/^\/student\/reports\/([a-z-]+)$/', $uri, $matches)) {
     $controller = new \App\Controllers\StudentController();
     $controller->reports($matches[1]);
-}
-elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
+} elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
     $controller = new \App\Controllers\StudentController();
     $controller->defence($matches[1]);
-}
-elseif ($uri === '/student/meetings') {
+} elseif ($uri === '/student/meetings') {
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
-}
-elseif ($uri === '/supervisor/dashboard') {
+} elseif ($uri === '/supervisor/dashboard') {
     $controller = new \App\Controllers\DashboardController();
     $controller->supervisor();
-}
-elseif ($uri === '/supervisor/invitations') {
+} elseif ($uri === '/supervisor/invitations') {
     $controller = new \App\Controllers\SupervisorController();
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $controller->handleInvitation();
     } else {
         $controller->index();
     }
-}
-elseif ($uri === '/supervisor/profile') {
+} elseif ($uri === '/supervisor/profile') {
     $controller = new \App\Controllers\SupervisorController();
     $controller->profile();
-}
-elseif ($uri === '/coordinator/dashboard') {
+} elseif ($uri === '/coordinator/dashboard') {
     $controller = new \App\Controllers\DashboardController();
     $controller->coordinator();
-}
-else {
+} elseif ($uri === '/coordinator/projects') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->projects();
+} elseif ($uri === '/coordinator/users') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->users();
+} elseif ($uri === '/coordinator/research-period') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->researchPeriod();
+} elseif ($uri === '/coordinator/deadlines') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->deadlines();
+} elseif ($uri === '/coordinator/guidelines') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->guidelines();
+} elseif ($uri === '/coordinator/milestones') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->milestones();
+} elseif ($uri === '/coordinator/extensions') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->extensions();
+} else {
     // Return a 404 response for unrecognized routes
     http_response_code(404);
     echo "<h1>404 - Page Not Found</h1>";
