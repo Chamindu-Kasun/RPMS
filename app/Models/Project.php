@@ -54,4 +54,31 @@ class Project
 
         return $result;
     }
+
+    /**
+     * Update the core details of a project.
+     */
+    public function update(int $projectId, string $title, string $researchArea, string $description): bool
+    {
+        $stmt = $this->db->prepare("
+            UPDATE projects 
+            SET title = ?, research_area = ?, description = ? 
+            WHERE project_id = ? AND is_deleted = 0
+        ");
+        return $stmt->execute([$title, $researchArea, $description, $projectId]);
+    }
+
+    /**
+     * Create a new project with default values.
+     */
+    public function create(int $studentId, int $periodId): int
+    {
+        $stmt = $this->db->prepare("
+            INSERT INTO projects (period_id, student_id, title, research_area, description, status) 
+            VALUES (?, ?, 'Untitled Project', 'Not specified', 'Please add a brief description.', 'DRAFT')
+        ");
+        $stmt->execute([$periodId, $studentId]);
+        
+        return (int) $this->db->lastInsertId();
+    }
 }
