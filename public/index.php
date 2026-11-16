@@ -69,6 +69,14 @@ elseif ($uri === '/student/supervisors-directory') {
     $controller = new \App\Controllers\StudentController();
     $controller->supervisorDirectory();  // 
 }
+elseif (preg_match('/^\/student\/reports\/([a-z-]+)$/', $uri, $matches)) {
+    $controller = new \App\Controllers\StudentController();
+    $controller->reports($matches[1]);
+}
+elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
+    $controller = new \App\Controllers\StudentController();
+    $controller->defence($matches[1]);
+}
 elseif ($uri === '/student/meetings') {
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
@@ -84,6 +92,10 @@ elseif ($uri === '/supervisor/invitations') {
     } else {
         $controller->index();
     }
+}
+elseif ($uri === '/supervisor/profile') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->profile();
 }
 elseif ($uri === '/coordinator/dashboard') {
     $controller = new \App\Controllers\DashboardController();

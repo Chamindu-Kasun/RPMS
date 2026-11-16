@@ -168,24 +168,26 @@ class StudentController
         require_once __DIR__ . '/../Views/student/deadlines.php';
     }
 
-    public function proposal()
+    public function reports($type) 
     {
-        require_once __DIR__ . '/../Views/student/proposal.php';
+        $file = __DIR__ . '/../Views/student/reports/' . $type . '.php';
+        if (file_exists($file)) {
+            require_once $file;
+        } else {
+            header('Location: ' . BASE_URL . '/student/dashboard');
+            exit;
+        }
     }
 
-    public function progress()
+    public function defence($type) 
     {
-        require_once __DIR__ . '/../Views/student/progress-reports.php';
-    }
-
-    public function finalReport()
-    {
-        require_once __DIR__ . '/../Views/student/final-report.php';
-    }
-
-    public function feedback()
-    {
-        require_once __DIR__ . '/../Views/student/feedback.php';
+        $file = __DIR__ . '/../Views/student/defences/' . $type . '.php';
+        if (file_exists($file)) {
+            require_once $file;
+        } else {
+            header('Location: ' . BASE_URL . '/student/dashboard');
+            exit;
+        }
     }
 
     public function meetings()

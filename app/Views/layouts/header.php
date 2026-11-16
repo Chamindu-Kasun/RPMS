@@ -28,20 +28,31 @@
             <li><a href="<?= BASE_URL ?>/student/supervisors-directory" <?= $activePage === 'supervisors-directory' ? 'aria-current="page"' : '' ?>>Supervisors</a></li>
             <li><a href="<?= BASE_URL ?>/student/deadlines" <?= $activePage === 'deadlines' ? 'aria-current="page"' : '' ?>>Deadlines</a></li>
 
-            <!-- Reports Dropdown -->
+            <!-- Submissions Dropdown -->
             <li class="nav-dropdown" id="reports-dropdown">
-              <button type="button" class="nav-dropdown__btn <?= in_array($activePage, ['proposal', 'progress', 'final']) ? 'active-parent' : '' ?>" id="dropdown-btn">
-                Reports <span style="font-size: 0.65em; margin-left: 2px;">▼</span>
+              <button type="button" class="nav-dropdown__btn <?= in_array($activePage, ['proposal', 'progress', 'final', 'meetings', 'defence']) ? 'active-parent' : '' ?>" id="dropdown-btn">
+                Submissions <span style="font-size: 0.65em; margin-left: 2px;">▼</span>
               </button>
-              <ul class="dropdown-menu" id="dropdown-menu">
-                <li><a href="<?= BASE_URL ?>/student/proposal" <?= $activePage === 'proposal' ? 'aria-current="page"' : '' ?>>Proposal</a></li>
-                <li><a href="<?= BASE_URL ?>/student/progress" <?= $activePage === 'progress' ? 'aria-current="page"' : '' ?>>Progress Reports</a></li>
-                <li><a href="<?= BASE_URL ?>/student/final-report" <?= $activePage === 'final' ? 'aria-current="page"' : '' ?>>Final Report</a></li>
-                <li><a href="<?= BASE_URL ?>/student/final-report" <?= $activePage === 'final' ? 'aria-current="page"' : '' ?>>Other</a></li>
+              <ul class="dropdown-menu" id="dropdown-menu" style="min-width: 220px;">
+                
+                <!-- Group 1: Reports (Written) -->
+                <li style="padding: 4px 16px; font-size: 0.7rem; font-weight: 700; color: #888; text-transform: uppercase;">Reports</li>
+                <li><a href="<?= BASE_URL ?>/student/reports/proposal" <?= $activePage === 'proposal' ? 'aria-current="page"' : '' ?>>Proposal</a></li>
+                <li><a href="<?= BASE_URL ?>/student/reports/literature-review" <?= $activePage === 'literature' ? 'aria-current="page"' : '' ?>>Literature Review</a></li>
+                <li><a href="<?= BASE_URL ?>/student/reports/methodology" <?= $activePage === 'methodology' ? 'aria-current="page"' : '' ?>>Methodology and Design</a></li>
+                <li><a href="<?= BASE_URL ?>/student/reports/data-collection" <?= $activePage === 'data-collection' ? 'aria-current="page"' : '' ?>>Data Collection</a></li>
+                <li><a href="<?= BASE_URL ?>/student/reports/final-report" <?= $activePage === 'final' ? 'aria-current="page"' : '' ?>>Final Report</a></li>
+
+                <!-- Divider -->
+                <li style="border-top: 1px solid #eee; margin: 8px 0;"></li>
+
+                <!-- Group 2: Defences -->
+                <li style="padding: 4px 16px; font-size: 0.7rem; font-weight: 700; color: #888; text-transform: uppercase;">Defences</li>
+                <li><a href="<?= BASE_URL ?>/student/defences/proposal" <?= $activePage === 'defence-proposal' ? 'aria-current="page"' : '' ?>>Proposal Defence</a></li>
+                <li><a href="<?= BASE_URL ?>/student/defences/interim" <?= $activePage === 'defence-interim' ? 'aria-current="page"' : '' ?>>Interim Defence</a></li>
+                <li><a href="<?= BASE_URL ?>/student/defences/final" <?= $activePage === 'defence-final' ? 'aria-current="page"' : '' ?>>Final Defence</a></li>
               </ul>
             </li>
-
-            <li><a href="<?= BASE_URL ?>/student/feedback" <?= $activePage === 'feedback' ? 'aria-current="page"' : '' ?>>Feedbacks</a></li>
             <li><a href="<?= BASE_URL ?>/student/meetings" <?= $activePage === 'meetings' ? 'aria-current="page"' : '' ?>>Meetings</a></li>
           </ul>
         </nav>

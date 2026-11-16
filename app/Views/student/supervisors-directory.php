@@ -65,32 +65,54 @@ require_once __DIR__ . '/../layouts/header.php';
                         </div>
                     </div>
 
-                    <!-- Modal Body -->
+                                        <!-- Modal Body -->
                     <div style="padding: 24px;">
+                        
+                        <!-- Education -->
                         <h3 class="small strong mt-0" style="color: #1a5b6b;">Education</h3>
-                        <ul class="small mb-4">
-                            <li>PhD in Computer Science, University of Moratuwa (2015)</li>
-                            <li>BSc (Hons) in Computer Science, University of Colombo (2010)</li>
-                        </ul>
+                        <?php if (!empty($sup['education'])): ?>
+                            <p class="small mb-4"><?= nl2br(htmlspecialchars($sup['education'])) ?></p>
+                        <?php else: ?>
+                            <p class="small muted mb-4">Not provided.</p>
+                        <?php endif; ?>
 
+                        <!-- Research Interests -->
                         <h3 class="small strong mt-4" style="color: #1a5b6b;">Research Interests</h3>
-                        <p class="small">Natural Language Processing, Low-Resource Languages, Machine Learning, Computer Vision.</p>
+                        <?php if (!empty($sup['research_interests'])): ?>
+                            <p class="small"><?= htmlspecialchars($sup['research_interests']) ?></p>
+                        <?php else: ?>
+                            <p class="small muted">Not provided.</p>
+                        <?php endif; ?>
 
+                        <!-- Supervision Conditions -->
+                        <h3 class="small strong mt-4" style="color: #1a5b6b;">Supervision Conditions</h3>
+                        <?php if (!empty($sup['supervision_conditions'])): ?>
+                            <p class="small"><?= nl2br(htmlspecialchars($sup['supervision_conditions'])) ?></p>
+                        <?php else: ?>
+                            <p class="small muted">No specific conditions.</p>
+                        <?php endif; ?>
+
+                        <!-- External Profiles -->
                         <h3 class="small strong mt-4" style="color: #1a5b6b;">External Profiles</h3>
                         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
-                            <a href="#" target="_blank" class="btn btn--secondary btn--sm">Google Scholar</a>
-                            <a href="#" target="_blank" class="btn btn--secondary btn--sm">ResearchGate</a>
-                            <a href="#" target="_blank" class="btn btn--secondary btn--sm">ORCID</a>
-                            <a href="#" target="_blank" class="btn btn--secondary btn--sm">LinkedIn</a>
+                            <?php if (!empty($sup['google_scholar'])): ?>
+                                <a href="<?= htmlspecialchars($sup['google_scholar']) ?>" target="_blank" class="btn btn--secondary btn--sm">Google Scholar</a>
+                            <?php endif; ?>
+                            
+                            <?php if (!empty($sup['research_gate'])): ?>
+                                <a href="<?= htmlspecialchars($sup['research_gate']) ?>" target="_blank" class="btn btn--secondary btn--sm">ResearchGate</a>
+                            <?php endif; ?>
+                            
+                            <?php if (!empty($sup['orcid'])): ?>
+                                <a href="<?= htmlspecialchars($sup['orcid']) ?>" target="_blank" class="btn btn--secondary btn--sm">ORCID</a>
+                            <?php endif; ?>
+
+                            <?php if (!empty($sup['linkedin'])): ?>
+                                <a href="<?= htmlspecialchars($sup['linkedin']) ?>" target="_blank" class="btn btn--secondary btn--sm">LinkedIn</a>
+                            <?php endif; ?>
                         </div>
 
-                        <h3 class="small strong mt-4" style="color: #1a5b6b;">Supervision Conditions</h3>
-                        <ul class="small" style="padding-left: 20px;">
-                            <li>Student must be registered for the current research period.</li>
-                            <li>Student must have completed all prerequisite modules.</li>
-                            <li>Student must submit a 1-page proposal draft before acceptance.</li>
-                        </ul>
-
+                        <!-- Contact -->
                         <h3 class="small strong mt-4" style="color: #1a5b6b;">Contact</h3>
                         <p class="small"><?= htmlspecialchars($sup['email']) ?></p>
                     </div>

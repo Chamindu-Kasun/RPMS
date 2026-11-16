@@ -1,21 +1,33 @@
 <?php
+
 namespace App\Controllers;
 
 use App\Core\Auth;
 use App\Core\Session;
 use App\Core\Csrf;
 
-class SupervisorController 
+class SupervisorController
 {
-    public function __construct() 
+    public $pendingInvitationsCount = 0;
+
+    public function __construct()
     {
         if (!Auth::check() || $_SESSION['role'] !== 'SUPERVISOR') {
             header('Location: ' . BASE_URL . '/login');
             exit;
         }
+
+        // Automatically calculate pending invitations for the navbar on every page
+        $userId = $_SESSION['user_id'];
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        $stmt = $db->prepare("SELECT COUNT(*) FROM supervisor_invitations WHERE supervisor_id = ? AND status = 'PENDING'");
+        $stmt->execute([$userId]);
+        $this->pendingInvitationsCount = (int)$stmt->fetchColumn();
     }
 
-        public function index() 
+    public function index()
     {
         $userId = $_SESSION['user_id'];
         $config = require __DIR__ . '/../../config/config.php';
@@ -36,7 +48,7 @@ class SupervisorController
         require_once __DIR__ . '/../Views/supervisor/invitations.php';
     }
 
-    public function handleInvitation() 
+    public function handleInvitation()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Location: ' . BASE_URL . '/supervisor/dashboard');
@@ -93,5 +105,65 @@ class SupervisorController
 
         header('Location: ' . BASE_URL . '/supervisor/dashboard');
         exit;
+    }
+
+    public function profile()
+    {
+        $userId = $_SESSION['user_id'];
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+
+        // Handle Form Submission
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!\App\Core\Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+                \App\Core\Session::setFlash('error', 'Invalid session.');
+                header('Location: ' . BASE_URL . '/supervisor/profile');
+                exit;
+            }
+
+            $education = trim($_POST['education'] ?? '');
+            $interests = trim($_POST['research_interests'] ?? '');
+            $conditions = trim($_POST['supervision_conditions'] ?? '');
+            $scholar = trim($_POST['google_scholar'] ?? '');
+            $gate = trim($_POST['research_gate'] ?? '');
+            $orcid = trim($_POST['orcid'] ?? '');
+            $linkedin = trim($_POST['linkedin'] ?? '');
+            $maxSlots = (int)($_POST['max_slots'] ?? 5);
+            if ($maxSlots < 1) $maxSlots = 1;
+
+            // Check if profile exists
+            $stmt = $db->prepare("SELECT COUNT(*) FROM supervisor_profiles WHERE user_id = ?");
+            $stmt->execute([$userId]);
+            $exists = $stmt->fetchColumn() > 0;
+
+            if ($exists) {
+                $stmt = $db->prepare("
+    UPDATE supervisor_profiles 
+    SET education = ?, research_interests = ?, supervision_conditions = ?, 
+        google_scholar = ?, research_gate = ?, orcid = ?, linkedin = ?, max_slots = ?
+    WHERE user_id = ?
+");
+                $stmt->execute([$education, $interests, $conditions, $scholar, $gate, $orcid, $linkedin, $maxSlots, $userId]);
+            } else {
+                $stmt = $db->prepare("
+    INSERT INTO supervisor_profiles 
+    (user_id, education, research_interests, supervision_conditions, google_scholar, research_gate, orcid, linkedin, max_slots) 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+");
+                $stmt->execute([$userId, $education, $interests, $conditions, $scholar, $gate, $orcid, $linkedin, $maxSlots]);
+            }
+
+            \App\Core\Session::setFlash('success', 'Profile updated successfully!');
+            header('Location: ' . BASE_URL . '/supervisor/profile');
+            exit;
+        }
+
+        // Fetch existing profile data (if any)
+        $stmt = $db->prepare("SELECT * FROM supervisor_profiles WHERE user_id = ?");
+        $stmt->execute([$userId]);
+        $profile = $stmt->fetch() ?: [];
+
+        require_once __DIR__ . '/../Views/supervisor/profile.php';
     }
 }
