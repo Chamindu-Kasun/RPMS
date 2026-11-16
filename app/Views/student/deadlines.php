@@ -37,7 +37,7 @@ require_once __DIR__ . '/../layouts/header.php';
               <th scope="col">Extended to</th>
             </tr>
           </thead>
-          <tbody>
+          <!-- <tbody>
             <tr>
               <th scope="row">Topic registration<span class="cell-sub">Create your project record</span></th>
               <td class="nowrap"><time datetime="2026-10-23">Fri 23 Oct 2026</time></td>
@@ -87,6 +87,44 @@ require_once __DIR__ . '/../layouts/header.php';
               <td><span class="badge badge--neutral">Not submitted</span><span class="cell-sub">Draft saved 6 Mar 2027</span></td>
               <td>—</td>
             </tr>
+          </tbody> -->
+                    <tbody>
+            <?php if (empty($deadlines)): ?>
+              <tr>
+                <td colspan="5" class="text-center muted" style="padding: 20px;">
+                  No deadlines have been published yet.
+                </td>
+              </tr>
+            <?php else: ?>
+              <?php foreach ($deadlines as $dl): ?>
+                <tr>
+                  <th scope="row">
+                    <?= htmlspecialchars($dl['title']) ?>
+                    <!-- Optional: Show description if available (not in current schema) -->
+                  </th>
+                  <td class="nowrap">
+                    <time datetime="<?= $dl['due_at'] ?>"><?= date('D d M Y, g:i a', strtotime($dl['due_at'])) ?></time>
+                  </td>
+                  <td>
+                    <span class="badge badge--<?= $dl['deadline_type'] === 'HARD' ? 'hard' : 'soft' ?>">
+                      <?= ucfirst(strtolower($dl['deadline_type'])) ?>
+                    </span>
+                  </td>
+                  <td>
+                    <?php
+                      // Determine "status" based on today's date
+                      $isOverdue = strtotime($dl['due_at']) < time();
+                    ?>
+                    <?php if ($isOverdue): ?>
+                      <span class="badge badge--danger">Overdue</span>
+                    <?php else: ?>
+                      <span class="badge badge--neutral">Not submitted</span>
+                    <?php endif; ?>
+                  </td>
+                  <td>—</td>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
           </tbody>
         </table>
       </div>

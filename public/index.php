@@ -49,7 +49,6 @@ elseif ($uri === '/logout') {
     $controller = new \App\Controllers\AuthController();
     $controller->logout();
 }
-// Student Routes
 elseif ($uri === '/student/dashboard') {
     $controller = new \App\Controllers\DashboardController();
     $controller->student();
@@ -62,20 +61,45 @@ elseif ($uri === '/student/deadlines') {
     $controller = new \App\Controllers\StudentController();
     $controller->deadlines();
 }
-// The Invite Form
 elseif ($uri === '/student/supervisor') {
     $controller = new \App\Controllers\StudentController();
-    $controller->inviteForm();  // <-- NEW METHOD
+    $controller->inviteForm();  
 }
-
-// The Directory
 elseif ($uri === '/student/supervisors-directory') {
     $controller = new \App\Controllers\StudentController();
-    $controller->supervisorDirectory();  // <-- NEW METHOD
+    $controller->supervisorDirectory();  // 
+}
+elseif (preg_match('/^\/student\/reports\/([a-z-]+)$/', $uri, $matches)) {
+    $controller = new \App\Controllers\StudentController();
+    $controller->reports($matches[1]);
+}
+elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
+    $controller = new \App\Controllers\StudentController();
+    $controller->defence($matches[1]);
 }
 elseif ($uri === '/student/meetings') {
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
+}
+elseif ($uri === '/supervisor/dashboard') {
+    $controller = new \App\Controllers\DashboardController();
+    $controller->supervisor();
+}
+elseif ($uri === '/supervisor/invitations') {
+    $controller = new \App\Controllers\SupervisorController();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $controller->handleInvitation();
+    } else {
+        $controller->index();
+    }
+}
+elseif ($uri === '/supervisor/profile') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->profile();
+}
+elseif ($uri === '/coordinator/dashboard') {
+    $controller = new \App\Controllers\DashboardController();
+    $controller->coordinator();
 }
 else {
     // Return a 404 response for unrecognized routes

@@ -36,7 +36,6 @@
 
         <div class="field">
           <label for="email">Email address <span class="req" aria-hidden="true">*</span></label>
-          <!-- PHP: Keep the email they typed so they don't have to retype it -->
           <input class="input" type="email" id="email" name="email" autocomplete="username" required
                  placeholder="name@uni.example" value="<?= htmlspecialchars($oldEmail) ?>">
         </div>
@@ -49,8 +48,6 @@
         <button class="btn btn--primary btn--block" type="submit">Log in</button>
         <p class="form-note"><span class="req" aria-hidden="true">*</span> required</p>
       </form>
-
-      <p class="auth-note">Accounts are created by the Academic Coordinator.</p>
     </div>
   </main>
 

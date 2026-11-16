@@ -65,9 +65,17 @@ class User
                 u.department, 
                 u.registration_no,
                 COUNT(p.project_id) AS active_students,
-                5 AS max_slots  -- Assuming a max of 5 students per supervisor
+                COALESCE(sp.max_slots, 5) AS max_slots, -- Fallback to 5 if no profile exists
+                sp.education,
+                sp.research_interests,
+                sp.supervision_conditions,
+                sp.google_scholar,
+                sp.research_gate,
+                sp.orcid,
+                sp.linkedin
             FROM users u
             LEFT JOIN projects p ON u.user_id = p.supervisor_id AND p.is_deleted = 0
+            LEFT JOIN supervisor_profiles sp ON u.user_id = sp.user_id
             WHERE u.role = 'SUPERVISOR' AND u.is_active = 1
             GROUP BY u.user_id
             ORDER BY u.full_name ASC

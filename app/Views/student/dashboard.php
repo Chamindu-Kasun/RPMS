@@ -6,7 +6,7 @@ require_once __DIR__ . '/../layouts/header.php';
 
     <div class="page-head">
       <div class="page-head__text">
-        <p class="eyebrow">Monday 8 March 2027</p>
+        <p class="eyebrow"><?= date('l j F Y') ?></p>
         <h1>Welcome, <?= htmlspecialchars(explode(' ', $user['full_name'])[0]) ?></h1>
         <p class="lede">Here is what needs your attention next.</p>
       </div>
@@ -14,24 +14,31 @@ require_once __DIR__ . '/../layouts/header.php';
 
     <div class="stack">
       
-      <!-- Alert: Action Needed (Static for now, we will make this dynamic later) -->
-      <div class="alert alert--warn" role="status">
-        <div class="alert__body">
-          <span class="alert__title">Action needed: a milestone is overdue</span>
-          <p><strong>Data collection and implementation</strong> was due on <time datetime="2027-03-05">Fri 5 Mar 2027</time> and is not marked complete. Tell your supervisor where you are in your next progress report.</p>
-        </div>
-        <div class="alert__actions">
-          <a class="btn btn--primary btn--sm" href="<?= BASE_URL ?>/student/progress">Submit progress report</a>
-        </div>
-      </div>
-
-      <!-- Alert: New Guideline (Static for now) -->
-      <div class="alert alert--info" role="status">
-        <div class="alert__body">
-          <span class="alert__title">New guideline published</span>
-          <p>The coordinator published the <a href="<?= BASE_URL ?>/student/deadlines">Final report formatting guide</a> on 1 Mar 2027.</p>
-        </div>
-      </div>
+      <!-- Dynamic Alert: Overdue Milestone (if any) -->
+      <?php 
+      $hasOverdue = false;
+      $overdueTitle = '';
+      if (!empty($milestones)) {
+          foreach ($milestones as $m) {
+              if ($m['status'] !== 'COMPLETED' && strtotime($m['due_date']) < time()) {
+                  $hasOverdue = true;
+                  $overdueTitle = $m['title'];
+                  break;
+              }
+          }
+      }
+      ?>
+      <?php if ($hasOverdue): ?>
+          <div class="alert alert--warn" role="status">
+            <div class="alert__body">
+              <span class="alert__title">Action needed: a milestone is overdue</span>
+              <p><strong><?= htmlspecialchars($overdueTitle) ?></strong> was due and is not marked complete. Tell your supervisor where you are in your next progress report.</p>
+            </div>
+            <div class="alert__actions">
+              <a class="btn btn--primary btn--sm" href="<?= BASE_URL ?>/student/progress">Submit progress report</a>
+            </div>
+          </div>
+      <?php endif; ?>
 
       <div class="layout-detail">
         <div class="stack">
@@ -53,33 +60,49 @@ require_once __DIR__ . '/../layouts/header.php';
                   <span class="small strong">Project:</span> 
                   <span class="badge badge--info"><?= htmlspecialchars(str_replace('_', ' ', $project['status'])) ?></span>
                   
-                  <!-- Static badges for Proposal and Final Report -->
-                  <span class="small strong">Proposal:</span> <span class="badge badge--success">Approved (v3)</span>
-                  <span class="small strong">Final report:</span> <span class="badge badge--neutral">Draft</span>
+                  <span class="small strong">Proposal:</span> 
+                  <?php if ($project['status'] === 'IN_PROGRESS' || $project['status'] === 'FINAL_SUBMITTED' || $project['status'] === 'COMPLETED'): ?>
+                      <span class="badge badge--success">Approved</span>
+                  <?php else: ?>
+                      <span class="badge badge--neutral">Not submitted</span>
+                  <?php endif; ?>
+
+                  <span class="small strong">Final report:</span> 
+                  <?php if ($project['status'] === 'COMPLETED'): ?>
+                      <span class="badge badge--success">Approved</span>
+                  <?php else: ?>
+                      <span class="badge badge--neutral">Not submitted</span>
+                  <?php endif; ?>
                 </div>
 
                 <div class="mt-5">
                   <div class="progress-label">
                     <span class="strong">Milestone progress</span>
-                    <span class="muted">2 of 5 completed (40%)</span>
+                    <span class="muted"><?= $completedMilestones ?? 0 ?> of <?= $totalMilestones ?? 0 ?> completed (<?= $progressPercent ?? 0 ?>%)</span>
                   </div>
-                  <div class="progress" role="img" aria-label="Milestone progress: 2 of 5 completed">
-                    <span style="width: 40%"></span>
+                  <div class="progress" role="img" aria-label="Milestone progress">
+                    <span style="width: <?= $progressPercent ?? 0 ?>%"></span>
                   </div>
                 </div>
             <?php else: ?>
+                <!-- Empty state for students without a project -->
                 <div class="alert alert--warning mt-4">
                     <p><strong>You don't have an active project yet.</strong></p>
                     <p>If you are an eligible student, you can create your project record.</p>
                 </div>
+                <div class="mt-4">
+                    <form method="POST" action="<?= BASE_URL ?>/student/project">
+                        <input type="hidden" name="action" value="create">
+                        <button class="btn btn--primary" type="submit">Create Project</button>
+                    </form>
+                </div>
             <?php endif; ?>
           </section>
 
-          <!-- Milestones Table (Static for now) -->
+          <!-- Milestones Table -->
           <section class="card" aria-labelledby="milestones-heading">
             <div class="card__head">
               <h2 id="milestones-heading">Milestones</h2>
-              <span class="meta">Set by the coordinator; your supervisor updates the status</span>
             </div>
             <div class="table-wrap">
               <table class="table table--medium">
@@ -91,108 +114,96 @@ require_once __DIR__ . '/../layouts/header.php';
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <th scope="row">Literature review</th>
-                    <td><time datetime="2027-01-15">15 Jan 2027</time></td>
-                    <td><span class="badge badge--success">Completed</span></td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Methodology and design</th>
-                    <td><time datetime="2027-02-12">12 Feb 2027</time></td>
-                    <td><span class="badge badge--success">Completed</span></td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Data collection and implementation</th>
-                    <td><time datetime="2027-03-05">5 Mar 2027</time></td>
-                    <td class="cluster"><span class="badge badge--info">In progress</span> <span class="badge badge--danger">Overdue</span></td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Evaluation</th>
-                    <td><time datetime="2027-04-23">23 Apr 2027</time></td>
-                    <td><span class="badge badge--neutral">Pending</span></td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Draft final report <span class="cell-sub">Optional</span></th>
-                    <td><time datetime="2027-05-14">14 May 2027</time></td>
-                    <td><span class="badge badge--neutral">Pending</span></td>
-                  </tr>
+                  <?php if (empty($milestones)): ?>
+                    <tr>
+                      <td colspan="3" class="text-center muted" style="padding: 20px;">
+                        Milestones will appear once your project is active.
+                      </td>
+                    </tr>
+                  <?php else: ?>
+                    <?php foreach ($milestones as $m): ?>
+                      <tr>
+                        <th scope="row">
+                            <?= htmlspecialchars($m['title']) ?> 
+                            <?= !$m['is_mandatory'] ? '<span class="cell-sub">Optional</span>' : '' ?>
+                        </th>
+                        <td><time datetime="<?= $m['due_date'] ?>"><?= date('d M Y', strtotime($m['due_date'])) ?></time></td>
+                        <td>
+                            <?php 
+                            $isOverdue = ($m['status'] !== 'COMPLETED' && strtotime($m['due_date']) < time());
+                            ?>
+                            <?php if ($m['status'] === 'COMPLETED'): ?>
+                                <span class="badge badge--success">Completed</span>
+                            <?php elseif ($m['status'] === 'IN_PROGRESS'): ?>
+                                <span class="badge badge--info">In progress</span>
+                                <?php if ($isOverdue): ?><span class="badge badge--danger">Overdue</span><?php endif; ?>
+                            <?php else: ?>
+                                <span class="badge badge--neutral">Pending</span>
+                                <?php if ($isOverdue): ?><span class="badge badge--danger">Overdue</span><?php endif; ?>
+                            <?php endif; ?>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
                 </tbody>
               </table>
             </div>
           </section>
         </div>
 
-        <aside class="stack" aria-label="Deadlines, feedback and quick actions">
+        <!-- Right Sidebar -->
+        <aside class="stack" aria-label="Deadlines and feedback">
           
-          <!-- Quick Actions -->
-          <section class="card" aria-labelledby="quick-heading">
-            <h2 id="quick-heading">Quick actions</h2>
-            <div class="quick-actions">
-              <a class="btn btn--primary" href="<?= BASE_URL ?>/student/progress">New progress report</a>
-              <a class="btn btn--secondary" href="<?= BASE_URL ?>/student/final-report">Final report draft</a>
-              <a class="btn btn--secondary" href="<?= BASE_URL ?>/student/feedback">View feedback</a>
-            </div>
-          </section>
-
-          <!-- Upcoming Deadlines (Static for now) -->
+          <!-- Dynamic Upcoming Deadlines (Visible to everyone) -->
           <section class="card" aria-labelledby="deadlines-heading">
             <div class="card__head">
               <h2 id="deadlines-heading">Upcoming deadlines</h2>
               <a class="small" href="<?= BASE_URL ?>/student/deadlines">All deadlines</a>
             </div>
-            <ul class="item-list">
-              <li>
-                <div class="item-row">
-                  <span class="item-title">Progress report 2</span>
-                  <span class="badge badge--soft">Soft</span>
-                </div>
-                <div class="meta"><time datetime="2027-03-26">Fri 26 Mar 2027</time> · 18 days left</div>
-                <div class="mt-0"><span class="badge badge--success">Submitted on time</span></div>
-              </li>
-              <li>
-                <div class="item-row">
-                  <span class="item-title">Final report</span>
-                  <span class="badge badge--hard">Hard</span>
-                </div>
-                <div class="meta"><time datetime="2027-05-28">Fri 28 May 2027</time> · 81 days left</div>
-                <div><span class="badge badge--neutral">Not submitted</span></div>
-              </li>
-            </ul>
+            
+            <?php if (empty($upcomingDeadlines)): ?>
+                <p class="empty-state small">No upcoming deadlines.</p>
+            <?php else: ?>
+                <ul class="item-list">
+                  <?php foreach ($upcomingDeadlines as $dl): ?>
+                  <li>
+                    <div class="item-row">
+                      <span class="item-title"><?= htmlspecialchars($dl['title']) ?></span>
+                      <span class="badge badge--<?= $dl['deadline_type'] === 'HARD' ? 'hard' : 'soft' ?>"><?= ucfirst(strtolower($dl['deadline_type'])) ?></span>
+                    </div>
+                    <div class="meta"><time datetime="<?= $dl['due_at'] ?>"><?= date('D d M Y, g:i a', strtotime($dl['due_at'])) ?></time></div>
+                  </li>
+                  <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
           </section>
 
-          <!-- Recent Feedback (Static for now) -->
+          <!-- Dynamic Recent Feedback (Only if the student has a project) -->
+          <?php if ($project): ?>
           <section class="card" aria-labelledby="feedback-heading">
             <div class="card__head">
               <h2 id="feedback-heading">Recent feedback</h2>
               <a class="small" href="<?= BASE_URL ?>/student/feedback">All feedback</a>
             </div>
-            <ul class="item-list">
-              <li>
-                <div class="item-row">
-                  <a class="item-title" href="<?= BASE_URL ?>/student/feedback#fb-progress-1">Progress report #1</a>
-                  <span class="badge badge--neutral">Comment only</span>
-                </div>
-                <p class="small mb-0">“Good progress on the literature review. Add the recent work on low-resource summarisation…”</p>
-                <div class="meta">Dr. Ruwan Jayasinghe · 2 Feb 2027</div>
-              </li>
-              <li>
-                <div class="item-row">
-                  <a class="item-title" href="<?= BASE_URL ?>/student/feedback#fb-proposal-v3">Proposal v3</a>
-                  <span class="badge badge--success">Approve</span>
-                </div>
-                <p class="small mb-0">“Approved. The revised evaluation plan is appropriate…”</p>
-                <div class="meta">Dr. Ruwan Jayasinghe · 22 Dec 2026</div>
-              </li>
-              <li>
-                <div class="item-row">
-                  <a class="item-title" href="<?= BASE_URL ?>/student/feedback#fb-proposal-v2">Proposal v2</a>
-                  <span class="badge badge--warn">Request revision</span>
-                </div>
-                <p class="small mb-0">“Clarify how you will build the reference summaries…”</p>
-                <div class="meta">Dr. Ruwan Jayasinghe · 15 Dec 2026</div>
-              </li>
-            </ul>
+            
+            <?php if (empty($recentFeedback)): ?>
+                <p class="empty-state small">No feedback received yet.</p>
+            <?php else: ?>
+                <ul class="item-list">
+                  <?php foreach ($recentFeedback as $fb): ?>
+                  <li>
+                    <div class="item-row">
+                      <span class="item-title"><?= htmlspecialchars($fb['supervisor_name']) ?></span>
+                      <span class="badge badge--neutral"><?= htmlspecialchars(str_replace('_', ' ', $fb['decision'])) ?></span>
+                    </div>
+                    <p class="small mb-0">"<?= htmlspecialchars(substr($fb['comment'], 0, 80)) ?>..."</p>
+                    <div class="meta"><?= date('d M Y', strtotime($fb['created_at'])) ?></div>
+                  </li>
+                  <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
           </section>
+          <?php endif; ?>
         </aside>
       </div>
     </div>
