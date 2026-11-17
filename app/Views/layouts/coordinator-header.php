@@ -6,6 +6,8 @@
   <title><?= $title ?? 'RPMS' ?> · Coordinator · RPMS</title>
   <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=2">
   <script src="<?= BASE_URL ?>/assets/js/main.js?v=2" defer></script>
+  <script src="<?= BASE_URL ?>/assets/js/users.js?v=2" defer></script>
+  <script src="<?= BASE_URL ?>/assets/js/research-period.js?v=2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>

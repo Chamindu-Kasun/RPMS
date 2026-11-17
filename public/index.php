@@ -90,6 +90,9 @@ if ($uri === '/login') {
 } elseif ($uri === '/coordinator/projects') {
     $controller = new \App\Controllers\CoordinatorController();
     $controller->projects();
+} elseif ($uri === '/coordinator/project-detail') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->projectDetail();
 } elseif ($uri === '/coordinator/users') {
     $controller = new \App\Controllers\CoordinatorController();
     $controller->users();
