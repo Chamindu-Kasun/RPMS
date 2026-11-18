@@ -39,7 +39,7 @@
             <span class="user-menu__role">Academic Coordinator</span>
           </div>
           <div class="user-menu__links">
-            <a href="<?= BASE_URL ?>/change-password">Change password</a>
+            <a href="<?= BASE_URL ?>/shared/change-password">Change password</a>
             <a class="user-menu__logout" href="<?= BASE_URL ?>/logout">Log out</a>
           </div>
         </div>

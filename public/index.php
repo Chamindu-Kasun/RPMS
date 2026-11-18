@@ -47,6 +47,14 @@ if ($uri === '/login') {
 } elseif ($uri === '/logout') {
     $controller = new \App\Controllers\AuthController();
     $controller->logout();
+} elseif ($uri === '/shared/change-password') {
+    $controller = new \App\Controllers\SharedController();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $controller->changePassword();
+    } else {
+        $controller->showChangePassword();
+    }
 } elseif ($uri === '/student/dashboard') {
     $controller = new \App\Controllers\DashboardController();
     $controller->student();
