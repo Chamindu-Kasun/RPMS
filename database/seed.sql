@@ -58,3 +58,6 @@ INSERT INTO project_status_history (project_id, from_status, to_status, changed_
 
 INSERT INTO project_milestones (project_id, milestone_id)
  SELECT p.project_id, m.milestone_id FROM projects p JOIN milestones m ON m.period_id = p.period_id;
+
+
+

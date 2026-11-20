@@ -1,0 +1,581 @@
+<?php
+
+namespace App\Models;
+
+use PDO;
+use App\Core\Database;
+
+class Submission
+{
+    private PDO $db;
+
+    public function __construct()
+    {
+        $config = require __DIR__ . '/../../config/config.php';
+        $this->db = Database::connection($config['db']);
+    }
+
+    /**
+     * Load Literature Review data required by the student view.
+     */
+    public function getLiteratureReviewData(
+        int $projectId,
+        int $studentId,
+        int $periodId
+    ): array {
+
+        // Get deadline and student extension.
+        $stmt = $this->db->prepare("
+            SELECT
+                d.deadline_id,
+                d.title,
+                d.description,
+                d.due_at,
+                d.deadline_type,
+                d.status,
+                COALESCE(e.extended_due_at, d.due_at) AS effective_due_at
+            FROM deadlines d
+            LEFT JOIN extensions e
+                ON e.deadline_id = d.deadline_id
+                AND e.student_id = :student_id
+            WHERE d.period_id = :period_id
+              AND d.title = 'Complete Literature Review'
+            LIMIT 1
+        ");
+
+        $stmt->execute([
+            'student_id' => $studentId,
+            'period_id' => $periodId
+        ]);
+
+        $deadline = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        if (!$deadline) {
+            return [
+                'deadline' => null,
+                'submission' => null,
+                'draftVersion' => null,
+                'latestVersion' => null,
+                'latestSubmittedVersion' => null,
+                'versions' => [],
+                'feedback' => [],
+                'academicYear' => null
+            ];
+        }
+
+        // Get the student's submission.
+        $stmt = $this->db->prepare("
+            SELECT *
+            FROM submissions
+            WHERE project_id = :project_id
+              AND deadline_id = :deadline_id
+              AND type = 'DOCUMENT'
+            ORDER BY submission_id DESC
+            LIMIT 1
+        ");
+
+        $stmt->execute([
+            'project_id' => $projectId,
+            'deadline_id' => $deadline['deadline_id']
+        ]);
+
+        $submission = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        $draftVersion = null;
+        $latestVersion = null;
+        $latestSubmittedVersion = null;
+        $versions = [];
+        $feedback = [];
+
+        if ($submission) {
+
+            // Retrieve all versions.
+            $stmt = $this->db->prepare("
+                SELECT *
+                FROM submission_versions
+                WHERE submission_id = ?
+                ORDER BY version_no DESC
+            ");
+
+            $stmt->execute([$submission['submission_id']]);
+            $versions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            // Retrieve the latest version, regardless of submission status.
+            $latestVersion = $versions[0] ?? null;
+
+            // Retrieve the latest unsubmitted draft.
+            $stmt = $this->db->prepare("
+                SELECT *
+                FROM submission_versions
+                WHERE submission_id = ?
+                  AND submitted_at IS NULL
+                ORDER BY version_no DESC
+                LIMIT 1
+            ");
+
+            $stmt->execute([$submission['submission_id']]);
+            $draftVersion = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+            // Retrieve the latest officially submitted version.
+            $stmt = $this->db->prepare("
+                SELECT *
+                FROM submission_versions
+                WHERE submission_id = ?
+                  AND submitted_at IS NOT NULL
+                ORDER BY version_no DESC
+                LIMIT 1
+            ");
+
+            $stmt->execute([$submission['submission_id']]);
+            $latestSubmittedVersion = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+            // Retrieve supervisor feedback.
+            $stmt = $this->db->prepare("
+                SELECT
+                    f.feedback_id,
+                    f.version_id,
+                    f.comment,
+                    f.decision,
+                    f.created_at,
+                    u.full_name AS reviewer_name,
+                    sv.version_no
+                FROM feedback f
+                INNER JOIN submission_versions sv
+                    ON sv.version_id = f.version_id
+                INNER JOIN users u
+                    ON u.user_id = f.reviewer_id
+                WHERE sv.submission_id = ?
+                ORDER BY f.created_at DESC
+            ");
+
+            $stmt->execute([$submission['submission_id']]);
+            $feedback = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        // Get academic year.
+        $stmt = $this->db->prepare("
+            SELECT name
+            FROM research_periods
+            WHERE period_id = ?
+            LIMIT 1
+        ");
+
+        $stmt->execute([$periodId]);
+        $academicYear = $stmt->fetchColumn() ?: null;
+
+        return [
+            'deadline' => $deadline,
+            'submission' => $submission,
+            'draftVersion' => $draftVersion,
+            'latestVersion' => $latestVersion,
+            'latestSubmittedVersion' => $latestSubmittedVersion,
+            'versions' => $versions,
+            'feedback' => $feedback,
+            'academicYear' => $academicYear
+        ];
+    }
+
+    /**
+     * Create a submission record if one does not exist.
+     */
+    private function getOrCreateSubmission(
+        int $projectId,
+        int $deadlineId,
+        string $title
+    ): int {
+
+        $stmt = $this->db->prepare("
+            SELECT submission_id
+            FROM submissions
+            WHERE project_id = ?
+              AND deadline_id = ?
+              AND type = 'DOCUMENT'
+            ORDER BY submission_id DESC
+            LIMIT 1
+            FOR UPDATE
+        ");
+
+        $stmt->execute([$projectId, $deadlineId]);
+        $submissionId = $stmt->fetchColumn();
+
+        if ($submissionId) {
+            $stmt = $this->db->prepare("
+                UPDATE submissions
+                SET title = ?
+                WHERE submission_id = ?
+            ");
+
+            $stmt->execute([$title, $submissionId]);
+
+            return (int) $submissionId;
+        }
+
+        $stmt = $this->db->prepare("
+            INSERT INTO submissions (
+                project_id,
+                type,
+                deadline_id,
+                title,
+                status,
+                current_version
+            )
+            VALUES (?, 'DOCUMENT', ?, ?, 'DRAFT', 0)
+        ");
+
+        $stmt->execute([
+            $projectId,
+            $deadlineId,
+            $title
+        ]);
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    /**
+     * Check whether the submission can be edited.
+     */
+    private function canEditSubmission(string $status): bool
+    {
+        return in_array(
+            $status,
+            ['DRAFT', 'REVISION_REQUESTED'],
+            true
+        );
+    }
+
+    /**
+     * Save or update a Literature Review draft.
+     */
+    public function saveLiteratureReviewDraft(
+        int $projectId,
+        int $deadlineId,
+        string $title,
+        string $summary,
+        ?string $changeNotes,
+        ?array $file = null
+    ): bool {
+
+        try {
+            $this->db->beginTransaction();
+
+            $submissionId = $this->getOrCreateSubmission(
+                $projectId,
+                $deadlineId,
+                $title
+            );
+
+            // Check current submission status.
+            $stmt = $this->db->prepare("
+                SELECT status
+                FROM submissions
+                WHERE submission_id = ?
+                FOR UPDATE
+            ");
+
+            $stmt->execute([$submissionId]);
+            $status = $stmt->fetchColumn();
+
+            if (!$status || !$this->canEditSubmission($status)) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            // Find existing unsubmitted draft.
+            $stmt = $this->db->prepare("
+                SELECT *
+                FROM submission_versions
+                WHERE submission_id = ?
+                  AND submitted_at IS NULL
+                ORDER BY version_no DESC
+                LIMIT 1
+                FOR UPDATE
+            ");
+
+            $stmt->execute([$submissionId]);
+            $draft = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($draft) {
+
+                // Retain existing file if no replacement is uploaded.
+                $filePath = $file['file_path'] ?? $draft['file_path'];
+                $originalFilename = $file['original_filename']
+                    ?? $draft['original_filename'];
+                $fileSize = $file['file_size'] ?? $draft['file_size'];
+
+                $stmt = $this->db->prepare("
+                    UPDATE submission_versions
+                    SET
+                        summary = ?,
+                        change_notes = ?,
+                        file_path = ?,
+                        original_filename = ?,
+                        file_size = ?
+                    WHERE version_id = ?
+                ");
+
+                $stmt->execute([
+                    $summary,
+                    $changeNotes,
+                    $filePath,
+                    $originalFilename,
+                    $fileSize,
+                    $draft['version_id']
+                ]);
+
+            } else {
+
+                // Create a new draft version.
+                $stmt = $this->db->prepare("
+                    SELECT COALESCE(MAX(version_no), 0) + 1
+                    FROM submission_versions
+                    WHERE submission_id = ?
+                ");
+
+                $stmt->execute([$submissionId]);
+                $versionNo = (int) $stmt->fetchColumn();
+
+                $stmt = $this->db->prepare("
+                    INSERT INTO submission_versions (
+                        submission_id,
+                        version_no,
+                        summary,
+                        change_notes,
+                        file_path,
+                        original_filename,
+                        file_size,
+                        is_late,
+                        submitted_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)
+                ");
+
+                $stmt->execute([
+                    $submissionId,
+                    $versionNo,
+                    $summary,
+                    $changeNotes,
+                    $file['file_path'] ?? null,
+                    $file['original_filename'] ?? null,
+                    $file['file_size'] ?? null
+                ]);
+            }
+
+            // Keep the current status until the revised version is submitted.
+            $stmt = $this->db->prepare("
+                UPDATE submissions
+                SET title = ?
+                WHERE submission_id = ?
+            ");
+
+            $stmt->execute([$title, $submissionId]);
+
+            $this->db->commit();
+
+            return true;
+
+        } catch (\Throwable $e) {
+
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+
+            error_log(
+                'Literature Review draft error: ' . $e->getMessage()
+            );
+
+            return false;
+        }
+    }
+
+    /**
+     * Submit a Literature Review draft for supervisor review.
+     */
+    public function submitLiteratureReview(
+        int $projectId,
+        int $deadlineId,
+        string $title,
+        string $summary,
+        ?string $changeNotes,
+        ?array $file,
+        string $effectiveDueAt
+    ): bool {
+
+        try {
+            $this->db->beginTransaction();
+
+            $submissionId = $this->getOrCreateSubmission(
+                $projectId,
+                $deadlineId,
+                $title
+            );
+
+            // Validate current submission status.
+            $stmt = $this->db->prepare("
+                SELECT status
+                FROM submissions
+                WHERE submission_id = ?
+                FOR UPDATE
+            ");
+
+            $stmt->execute([$submissionId]);
+            $status = $stmt->fetchColumn();
+
+            if (!$status || !$this->canEditSubmission($status)) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            // Get the latest unsubmitted draft.
+            $stmt = $this->db->prepare("
+                SELECT *
+                FROM submission_versions
+                WHERE submission_id = ?
+                  AND submitted_at IS NULL
+                ORDER BY version_no DESC
+                LIMIT 1
+                FOR UPDATE
+            ");
+
+            $stmt->execute([$submissionId]);
+            $draft = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($draft) {
+
+                $filePath = $file['file_path'] ?? $draft['file_path'];
+                $originalFilename = $file['original_filename']
+                    ?? $draft['original_filename'];
+                $fileSize = $file['file_size'] ?? $draft['file_size'];
+
+                $stmt = $this->db->prepare("
+                    UPDATE submission_versions
+                    SET
+                        summary = ?,
+                        change_notes = ?,
+                        file_path = ?,
+                        original_filename = ?,
+                        file_size = ?
+                    WHERE version_id = ?
+                ");
+
+                $stmt->execute([
+                    $summary,
+                    $changeNotes,
+                    $filePath,
+                    $originalFilename,
+                    $fileSize,
+                    $draft['version_id']
+                ]);
+
+                $versionId = (int) $draft['version_id'];
+                $versionNo = (int) $draft['version_no'];
+
+            } else {
+
+                // Create a new version.
+                $stmt = $this->db->prepare("
+                    SELECT COALESCE(MAX(version_no), 0) + 1
+                    FROM submission_versions
+                    WHERE submission_id = ?
+                ");
+
+                $stmt->execute([$submissionId]);
+                $versionNo = (int) $stmt->fetchColumn();
+
+                $stmt = $this->db->prepare("
+                    INSERT INTO submission_versions (
+                        submission_id,
+                        version_no,
+                        summary,
+                        change_notes,
+                        file_path,
+                        original_filename,
+                        file_size,
+                        is_late,
+                        submitted_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)
+                ");
+
+                $stmt->execute([
+                    $submissionId,
+                    $versionNo,
+                    $summary,
+                    $changeNotes,
+                    $file['file_path'] ?? null,
+                    $file['original_filename'] ?? null,
+                    $file['file_size'] ?? null
+                ]);
+
+                $versionId = (int) $this->db->lastInsertId();
+            }
+
+            // A document is mandatory for official submission.
+            $stmt = $this->db->prepare("
+                SELECT file_path
+                FROM submission_versions
+                WHERE version_id = ?
+            ");
+
+            $stmt->execute([$versionId]);
+            $savedFilePath = $stmt->fetchColumn();
+
+            if (empty($savedFilePath)) {
+                $this->db->rollBack();
+                return false;
+            }
+
+            // Calculate whether the submission is late.
+            $isLate = (
+                (new \DateTime())->getTimestamp()
+                >
+                (new \DateTime($effectiveDueAt))->getTimestamp()
+            );
+
+            // Mark version as submitted.
+            $stmt = $this->db->prepare("
+                UPDATE submission_versions
+                SET
+                    is_late = ?,
+                    submitted_at = NOW()
+                WHERE version_id = ?
+            ");
+
+            $stmt->execute([
+                $isLate ? 1 : 0,
+                $versionId
+            ]);
+
+            // Update main submission status.
+            $stmt = $this->db->prepare("
+                UPDATE submissions
+                SET
+                    title = ?,
+                    status = 'SUBMITTED',
+                    current_version = ?
+                WHERE submission_id = ?
+            ");
+
+            $stmt->execute([
+                $title,
+                $versionNo,
+                $submissionId
+            ]);
+
+            $this->db->commit();
+
+            return true;
+
+        } catch (\Throwable $e) {
+
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+
+            error_log(
+                'Literature Review submission error: ' . $e->getMessage()
+            );
+
+            return false;
+        }
+    }
+}

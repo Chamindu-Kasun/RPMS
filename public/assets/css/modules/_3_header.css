@@ -247,3 +247,16 @@
   color: var(--c-accent);
   font-weight: 600;
 }
+
+.nav-disabled-message {
+    display: block;
+    padding: 10px 14px;
+    color: #999;
+    cursor: not-allowed;
+    font-size: 0.9rem;
+}
+
+.nav-dropdown__btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
