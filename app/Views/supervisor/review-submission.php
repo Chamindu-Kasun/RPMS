@@ -60,86 +60,79 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
 
             </div>
 
-            <dl class="dl-grid">
+            <div class="submission-info">
 
-                <dt>Student</dt>
-                <dd><?= htmlspecialchars($submission['student_name']) ?></dd>
-
-                <dt>Registration No.</dt>
-                <dd><?= htmlspecialchars($submission['registration_no']) ?></dd>
-
-                <dt>Project</dt>
-                <dd><?= htmlspecialchars($submission['project_title']) ?></dd>
-
-                <dt>Submission</dt>
-                <dd><?= htmlspecialchars($submission['title']) ?></dd>
-
-                <dt>Type</dt>
-                <dd>
-                    <?= htmlspecialchars(str_replace('_', ' ', $submission['type'])) ?>
-                </dd>
-
-                <dt>Current Version</dt>
-                <dd>
-                    <span class="badge badge--success">
-                        Version <?= $currentVersion ?>
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Student</span>
+                    <span class="submission-info__value">
+                        <?= htmlspecialchars($submission['student_name']) ?>
                     </span>
-                </dd>
+                </div>
 
-                <dt>Submitted</dt>
-                <dd>
-                    <?= !empty($submission['submitted_at'])
-                        ? htmlspecialchars(date('d M Y, h:i A', strtotime($submission['submitted_at'])))
-                        : 'Not submitted' ?>
-                </dd>
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Registration No.</span>
+                    <span class="submission-info__value">
+                        <?= htmlspecialchars($submission['registration_no']) ?>
+                    </span>
+                </div>
 
-                <dt>Timing</dt>
-                <dd>
-                    <?php if ((int) $submission['is_late'] === 1): ?>
-                        <span class="badge badge--warning">Late submission</span>
-                    <?php else: ?>
-                        <span class="badge badge--success">Submitted on time</span>
-                    <?php endif; ?>
-                </dd>
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Project</span>
+                    <span class="submission-info__value">
+                        <?= htmlspecialchars($submission['project_title']) ?>
+                    </span>
+                </div>
 
-                <dt>Deadline</dt>
-                <dd>
-                    <?= !empty($submission['due_at'])
-                        ? htmlspecialchars(date('d M Y, h:i A', strtotime($submission['due_at'])))
-                        : 'Not specified' ?>
-                </dd>
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Submission</span>
+                    <span class="submission-info__value">
+                        Literature Review
+                    </span>
+                </div>
 
-            </dl>
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Current Version</span>
+                    <span class="submission-info__value">
+                        <span class="badge badge--success">
+                            Version <?= $currentVersion ?>
+                        </span>
+                    </span>
+                </div>
+
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Submitted Date</span>
+                    <span class="submission-info__value">
+                        <?= !empty($submission['submitted_at'])
+                            ? htmlspecialchars(date('d M Y, h:i A', strtotime($submission['submitted_at'])))
+                            : 'Not submitted' ?>
+                    </span>
+                </div>
+
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Submission Timing</span>
+                    <span class="submission-info__value">
+                        <?php if ((int) $submission['is_late'] === 1): ?>
+                            <span class="badge badge--warning">Late Submission</span>
+                        <?php else: ?>
+                            <span class="badge badge--success">Submitted on Time</span>
+                        <?php endif; ?>
+                    </span>
+                </div>
+
+                <div class="submission-info__item">
+                    <span class="submission-info__label">Deadline</span>
+                    <span class="submission-info__value">
+                        <?= !empty($submission['due_at'])
+                            ? htmlspecialchars(date('d M Y, h:i A', strtotime($submission['due_at'])))
+                            : 'Not specified' ?>
+                    </span>
+                </div>
+
+            </div>
 
         </section>
 
-        <!-- Summary -->
-        <section class="card">
-
-            <h2>Summary / Abstract</h2>
-
-            <p>
-                <?= !empty($submission['summary'])
-                    ? nl2br(htmlspecialchars($submission['summary']))
-                    : 'No summary provided.' ?>
-            </p>
-
-        </section>
-
-        <!-- Student Notes -->
-        <section class="card">
-
-            <h2>Notes from Student</h2>
-
-            <p>
-                <?= !empty($submission['change_notes'])
-                    ? nl2br(htmlspecialchars($submission['change_notes']))
-                    : 'No additional notes provided.' ?>
-            </p>
-
-        </section>
-
-        <!-- Document -->
+        <!-- Submitted Document -->
         <section class="card">
 
             <h2>Submitted Document</h2>
@@ -153,15 +146,35 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
                 </p>
 
                 <p class="muted small">
-                    <?= number_format(((int) $submission['file_size']) / 1024, 1) ?>
-                    KB
+                    <?= number_format(((int) $submission['file_size']) / 1024, 1) ?> KB
                 </p>
 
-                <a
-                    class="btn btn--primary"
+                <a class="btn btn--primary"
                     href="<?= BASE_URL ?>/supervisor/submissions/download?version_id=<?= (int) $submission['version_id'] ?>">
                     Download Document
                 </a>
+
+                <!-- Summary / Abstract -->
+                <div class="mt-4">
+                    <h4>Summary:</h4>
+
+                    <p>
+                        <?= !empty($submission['summary'])
+                            ? nl2br(htmlspecialchars($submission['summary']))
+                            : 'No summary provided.' ?>
+                    </p>
+                </div>
+
+                <!-- Notes from Student -->
+                <div class="mt-4">
+                    <h4>Notes:</h4>
+
+                    <p>
+                        <?= !empty($submission['change_notes'])
+                            ? nl2br(htmlspecialchars($submission['change_notes']))
+                            : 'No additional notes provided.' ?>
+                    </p>
+                </div>
 
             <?php else: ?>
 
@@ -173,56 +186,8 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
 
         </section>
 
-        <!-- Feedback History -->
-        <section class="card">
 
-            <h2>Supervisor Feedback</h2>
 
-            <?php if (empty($feedback)): ?>
-
-                <p class="empty-state small">
-                    No previous feedback.
-                </p>
-
-            <?php else: ?>
-
-                <?php foreach ($feedback as $item): ?>
-
-                    <div class="feedback-item">
-
-                        <p>
-                            <strong>
-                                <?= htmlspecialchars($item['reviewer_name']) ?>
-                            </strong>
-
-                            <span class="muted small">
-                                · Version <?= (int) $item['version_no'] ?>
-                            </span>
-                        </p>
-
-                        <p>
-                            <?= nl2br(htmlspecialchars($item['comment'])) ?>
-                        </p>
-
-                        <?php if (!empty($item['decision'])): ?>
-
-                            <span class="badge badge--neutral">
-                                <?= htmlspecialchars(str_replace('_', ' ', $item['decision'])) ?>
-                            </span>
-
-                        <?php endif; ?>
-
-                        <p class="muted small">
-                            <?= htmlspecialchars(date('d M Y, h:i A', strtotime($item['created_at']))) ?>
-                        </p>
-
-                    </div>
-
-                <?php endforeach; ?>
-
-            <?php endif; ?>
-
-        </section>
 
         <!-- Version History -->
         <section class="card">
@@ -276,14 +241,69 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
 
                         <?php if (!empty($version['version_id']) && !empty($version['original_filename'])): ?>
 
-                            <p class="mt-2">
-                                <a
+                            <div style="margin-top: 1rem;">
+                                <a class="btn btn--primary"
                                     href="<?= BASE_URL ?>/supervisor/submissions/download?version_id=<?= (int) $version['version_id'] ?>">
                                     Download this version
                                 </a>
-                            </p>
+                            </div>
 
                         <?php endif; ?>
+
+                        <div class="mt-4">
+
+                            <h4>Supervisor Feedback:</h4>
+
+                            <?php
+                            $versionFeedback = array_filter(
+                                $feedback,
+                                function ($item) use ($version) {
+                                    return (int) $item['version_no'] === (int) $version['version_no'];
+                                }
+                            );
+                            ?>
+
+                            <?php if (empty($versionFeedback)): ?>
+
+                                <p class="empty-state small">
+                                    No feedback provided for this version.
+                                </p>
+
+                            <?php else: ?>
+
+                                <?php foreach ($versionFeedback as $item): ?>
+
+                                    <div class="feedback-item">
+
+                                        <p>
+                                            <strong>
+                                                <?= htmlspecialchars($item['reviewer_name']) ?>
+                                            </strong>
+                                        </p>
+
+                                        <p>
+                                            <?= nl2br(htmlspecialchars($item['comment'])) ?>
+                                        </p>
+
+                                        <?php if (!empty($item['decision'])): ?>
+
+                                            <span class="badge badge--neutral">
+                                                <?= htmlspecialchars(str_replace('_', ' ', $item['decision'])) ?>
+                                            </span>
+
+                                        <?php endif; ?>
+
+                                        <p class="muted small">
+                                            <?= htmlspecialchars(date('d M Y, h:i A', strtotime($item['created_at']))) ?>
+                                        </p>
+
+                                    </div>
+
+                                <?php endforeach; ?>
+
+                            <?php endif; ?>
+
+                        </div>
 
                     </div>
 
@@ -292,6 +312,7 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
             <?php endif; ?>
 
         </section>
+
 
     </div>
 
@@ -310,20 +331,12 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
 
             <?php else: ?>
 
-                <form
-                    method="POST"
-                    action="<?= BASE_URL ?>/supervisor/review-submission?id=<?= $submissionId ?>"
+                <form method="POST" action="<?= BASE_URL ?>/supervisor/review-submission?id=<?= $submissionId ?>"
                     class="form-grid">
 
-                    <input
-                        type="hidden"
-                        name="csrf_token"
-                        value="<?= htmlspecialchars($csrfToken) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
 
-                    <input
-                        type="hidden"
-                        name="submission_id"
-                        value="<?= $submissionId ?>">
+                    <input type="hidden" name="submission_id" value="<?= $submissionId ?>">
 
                     <div class="field">
 
@@ -331,12 +344,7 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
                             Feedback / Comments <span class="req">*</span>
                         </label>
 
-                        <textarea
-                            class="textarea textarea--tall"
-                            id="comment"
-                            name="comment"
-                            rows="7"
-                            required
+                        <textarea class="textarea textarea--tall" id="comment" name="comment" rows="7" required
                             placeholder="Provide clear and constructive feedback..."></textarea>
 
                     </div>
@@ -346,27 +354,17 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
                         <label>Decision</label>
 
                         <label class="radio">
-                            <input
-                                type="radio"
-                                name="decision"
-                                value="COMMENT"
-                                checked>
+                            <input type="radio" name="decision" value="COMMENT" checked>
                             Comment only
                         </label>
 
                         <label class="radio">
-                            <input
-                                type="radio"
-                                name="decision"
-                                value="REVISION_REQUESTED">
+                            <input type="radio" name="decision" value="REVISION_REQUESTED">
                             Request revision
                         </label>
 
                         <label class="radio">
-                            <input
-                                type="radio"
-                                name="decision"
-                                value="APPROVED">
+                            <input type="radio" name="decision" value="APPROVED">
                             Approve submission
                         </label>
 
@@ -387,9 +385,7 @@ $isSubmitted = $submission['status'] === 'SUBMITTED';
 
         </section>
 
-        <a
-            href="<?= BASE_URL ?>/supervisor/reviews"
-            class="btn btn--secondary">
+        <a href="<?= BASE_URL ?>/supervisor/reviews" class="btn btn--secondary">
             Back to Review Queue
         </a>
 

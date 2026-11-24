@@ -89,46 +89,38 @@ if ($uri === '/login') {
 
 /*
 |--------------------------------------------------------------------------
-| Literature Review Draft
+| Student Submission Downloads
 |--------------------------------------------------------------------------
 */
 
-} elseif ($uri === '/student/reports/literature-review-draft') {
+} elseif ($uri === '/student/submissions/download') {
+
+    $controller = new \App\Controllers\StudentController();
+    $controller->downloadSubmission();
+
+/*
+|--------------------------------------------------------------------------
+| Student Submissions (Drafts and Finals)
+|--------------------------------------------------------------------------
+*/
+
+} elseif (preg_match('/^\/student\/reports\/([a-z0-9-]+)$/', $uri, $matches)) {
 
     $controller = new \App\Controllers\StudentController();
 
+    $slug = $matches[1];
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $controller->literatureReviewSubmit();
+        $controller->submissionSubmit($slug);
     } else {
-        $controller->literatureReview();
+        $controller->submission($slug);
     }
 
 /*
 |--------------------------------------------------------------------------
-| Literature Review Final Submission
+| Student Defences
 |--------------------------------------------------------------------------
 */
-
-} elseif ($uri === '/student/reports/literature-review-final') {
-
-    $controller = new \App\Controllers\StudentController();
-
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $controller->literatureReviewFinalSubmit();
-    } else {
-        $controller->literatureReviewFinal();
-    }
-
-/*
-|--------------------------------------------------------------------------
-| Other Student Reports
-|--------------------------------------------------------------------------
-*/
-
-} elseif (preg_match('/^\/student\/reports\/([a-z-]+)$/', $uri, $matches)) {
-
-    $controller = new \App\Controllers\StudentController();
-    $controller->reports($matches[1]);
 
 } elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
 
@@ -139,6 +131,12 @@ if ($uri === '/login') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
+
+/*
+|--------------------------------------------------------------------------
+| Supervisor
+|--------------------------------------------------------------------------
+*/
 
 } elseif ($uri === '/supervisor/dashboard') {
 
@@ -179,6 +177,12 @@ if ($uri === '/login') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->downloadSubmission();
+
+/*
+|--------------------------------------------------------------------------
+| Coordinator
+|--------------------------------------------------------------------------
+*/
 
 } elseif ($uri === '/coordinator/dashboard') {
 
@@ -225,9 +229,14 @@ if ($uri === '/login') {
     $controller = new \App\Controllers\CoordinatorController();
     $controller->extensions();
 
+/*
+|--------------------------------------------------------------------------
+| 404 - Page Not Found
+|--------------------------------------------------------------------------
+*/
+
 } else {
 
-    // 404 response
     http_response_code(404);
 
     echo "<h1>404 - Page Not Found</h1>";

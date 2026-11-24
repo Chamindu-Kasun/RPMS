@@ -12,15 +12,13 @@ use App\Models\Invitation;
 
 class StudentController
 {
-
     private $activeProject = null;
     private $projectStatus = null;
     private $hasSupervisor = false;
 
-
     public function __construct()
     {
-        if (!Auth::check() || $_SESSION['role'] !== 'STUDENT') {
+        if (!Auth::check() || ($_SESSION['role'] ?? '') !== 'STUDENT') {
             header('Location: ' . BASE_URL . '/login');
             exit;
         }
@@ -40,7 +38,15 @@ class StudentController
         $_SESSION['student_has_supervisor'] = $this->hasSupervisor;
     }
 
-    // Check if the project has a supervisor assigned.
+    /*
+    |--------------------------------------------------------------------------
+    | SHARED HELPERS
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Check whether the student has an assigned supervisor.
+     */
     private function requireSupervisorAssignment(): void
     {
         $project = $this->activeProject;
@@ -58,6 +64,25 @@ class StudentController
             header('Location: ' . BASE_URL . '/student/dashboard');
             exit;
         }
+    }
+
+    /**
+     * Find a submission activity using its configured slug.
+     */
+    private function getSubmissionConfig(string $slug): ?array
+    {
+        $settings = require __DIR__ . '/../../config/submissions.php';
+
+        foreach (['drafts', 'finals'] as $category) {
+            if (isset($settings[$category][$slug])) {
+                return [
+                    'category' => $category,
+                    'item' => $settings[$category][$slug]
+                ];
+            }
+        }
+
+        return null;
     }
 
     /*
@@ -385,95 +410,112 @@ class StudentController
 
     /*
     |--------------------------------------------------------------------------
-    | LITERATURE REVIEW - DRAFT PAGE
+    | GENERIC SUBMISSION PAGE
     |--------------------------------------------------------------------------
     */
 
-    public function literatureReview()
-{
-    $userId = (int) $_SESSION['user_id'];
-
-    // Get active project.
-    $projectModel = new Project();
-    $project = $projectModel->getActiveByStudent($userId);
-
-    if (!$project) {
-        Session::setFlash(
-            'error',
-            'Please create your research project first.'
-        );
-
-        header('Location: ' . BASE_URL . '/student/project');
-        exit;
-    }
-
-    $this->requireSupervisorAssignment();
-
-    // Get Literature Review data.
-    $submissionModel = new Submission();
-
-    $projectId = (int) $project['project_id'];
-    $periodId = (int) $project['period_id'];
-
-    $data = $submissionModel->getLiteratureReviewData(
-        $projectId,
-        $userId,
-        $periodId
-    );
-
-    // Variables required by the view.
-    $deadline = $data['deadline'] ?? null;
-    $submission = $data['submission'] ?? null;
-    $draftVersion = $data['draftVersion'] ?? null;
-    $latestVersion = $data['latestVersion'] ?? null;
-    $latestSubmittedVersion = $data['latestSubmittedVersion'] ?? null;
-    $versions = $data['versions'] ?? [];
-    $feedback = $data['feedback'] ?? [];
-    $academicYear = $data['academicYear'] ?? null;
-
-    $csrfToken = Csrf::generateToken();
-
-    require_once __DIR__ . '/../Views/student/reports/literature-review-draft.php';
-}
-
-    /*
-    |--------------------------------------------------------------------------
-    | LITERATURE REVIEW - SAVE DRAFT / SUBMIT FOR REVIEW
-    |--------------------------------------------------------------------------
-    */
-
-    public function literatureReviewSubmit()
+    public function submission(string $slug): void
     {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+        $userId = (int) $_SESSION['user_id'];
+
+        $project = $this->activeProject;
+
+        if (!$project) {
+            Session::setFlash(
+                'error',
+                'Please create your research project first.'
+            );
+
+            header('Location: ' . BASE_URL . '/student/project');
             exit;
         }
 
-        $userId = (int) $_SESSION['user_id'];
+        $this->requireSupervisorAssignment();
 
-        // CSRF diagnostic
-        $submittedToken = $_POST['csrf_token'] ?? '';
+        // Get the submission configuration.
+        $config = $this->getSubmissionConfig($slug);
 
-        // Verify CSRF
-        if (!Csrf::verifyToken($submittedToken)) {
+        if (!$config) {
+            http_response_code(404);
+            exit('Submission page not found.');
+        }
 
-            error_log('LITERATURE REVIEW CSRF VERIFICATION FAILED');
+        $category = $config['category'];
+        $item = $config['item'];
 
+        $submissionModel = new Submission();
+
+        // Retrieve submission information.
+        $data = $submissionModel->getSubmissionData(
+            (int) $project['project_id'],
+            $userId,
+            (int) $project['period_id'],
+            $item['deadline_title'],
+            $item['type'] ?? 'DOCUMENT'
+        );
+
+        // Variables used by the common view.
+        $title = $item['title'];
+        $submissionConfig = $item;
+
+        $deadline = $data['deadline'] ?? null;
+        $submission = $data['submission'] ?? null;
+        $draftVersion = $data['draftVersion'] ?? null;
+        $latestVersion = $data['latestVersion'] ?? null;
+        $latestSubmittedVersion = $data['latestSubmittedVersion'] ?? null;
+        $versions = $data['versions'] ?? [];
+        $feedback = $data['feedback'] ?? [];
+        $academicYear = $data['academicYear'] ?? null;
+
+        $csrfToken = Csrf::generateToken();
+
+        require __DIR__ . '/../Views/student/reports/submission-draft.php';
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | GENERIC SUBMISSION - SAVE DRAFT / SUBMIT FOR REVIEW
+    |--------------------------------------------------------------------------
+    */
+
+    public function submissionSubmit(string $slug): void
+    {
+        $redirectUrl = BASE_URL . '/student/reports/' . rawurlencode($slug);
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        // Verify CSRF token.
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
             Session::setFlash(
                 'error',
                 'Your session has expired. Please try again.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
-        // Get active project.
-        $projectModel = new Project();
-        $project = $projectModel->getActiveByStudent($userId);
+        // Validate submission configuration.
+        $config = $this->getSubmissionConfig($slug);
+
+        if (!$config) {
+            http_response_code(404);
+            exit('Submission page not found.');
+        }
+
+        $item = $config['item'];
+
+        $userId = (int) $_SESSION['user_id'];
+        $project = $this->activeProject;
 
         if (!$project) {
-            Session::setFlash('error', 'Research project not found.');
+            Session::setFlash(
+                'error',
+                'Research project not found. Please create your project first.'
+            );
 
             header('Location: ' . BASE_URL . '/student/project');
             exit;
@@ -483,11 +525,13 @@ class StudentController
 
         $submissionModel = new Submission();
 
-        // Get existing submission information.
-        $data = $submissionModel->getLiteratureReviewData(
+        // Retrieve existing submission information.
+        $data = $submissionModel->getSubmissionData(
             (int) $project['project_id'],
             $userId,
-            (int) $project['period_id']
+            (int) $project['period_id'],
+            $item['deadline_title'],
+            $item['type'] ?? 'DOCUMENT'
         );
 
         $deadline = $data['deadline'] ?? null;
@@ -497,14 +541,14 @@ class StudentController
         if (!$deadline) {
             Session::setFlash(
                 'error',
-                'Literature Review deadline has not been configured.'
+                $item['title'] . ' deadline has not been configured.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
-        // Check submission status.
+        // Only drafts and submissions requiring revisions can be modified.
         if (
             $submission &&
             !in_array(
@@ -515,35 +559,38 @@ class StudentController
         ) {
             Session::setFlash(
                 'error',
-                'This Literature Review submission cannot be modified.'
+                'This submission cannot be modified because it has already been submitted or approved.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
-        // Get form values.
+        // Read form values.
         $action = $_POST['action'] ?? 'draft';
 
-        $title = trim($_POST['title'] ?? '');
+        $documentTitle = trim($_POST['title'] ?? '');
         $summary = trim($_POST['summary'] ?? '');
         $changeNotes = trim($_POST['change_notes'] ?? '');
 
         if (!in_array($action, ['draft', 'submit'], true)) {
             Session::setFlash('error', 'Invalid submission action.');
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
-        // Validate title.
-        if ($title === '' || mb_strlen($title) > 200) {
+        // Validate document title.
+        if (
+            $documentTitle === '' ||
+            mb_strlen($documentTitle) > 200
+        ) {
             Session::setFlash(
                 'error',
                 'Document title is required and must not exceed 200 characters.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
@@ -554,7 +601,7 @@ class StudentController
                 'Please provide a summary or abstract.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
@@ -565,97 +612,105 @@ class StudentController
                 'Notes must not exceed 1000 characters.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
         // Official submission requires a published deadline.
         if (
             $action === 'submit' &&
-            $deadline['status'] !== 'PUBLISHED'
+            ($deadline['status'] ?? '') !== 'PUBLISHED'
         ) {
             Session::setFlash(
                 'error',
-                'The Literature Review submission deadline has not been published yet.'
+                'The submission deadline has not been published yet.'
             );
 
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
+            header('Location: ' . $redirectUrl);
             exit;
         }
 
         $uploadedFile = null;
 
         try {
-
-            // Upload is optional when saving a draft.
-            $uploadedFile = $this->uploadLiteratureReviewFile();
+            // File upload is optional when saving a draft.
+            $uploadedFile = $this->uploadSubmissionFile();
 
             if ($action === 'draft') {
 
-                $saved = $submissionModel->saveLiteratureReviewDraft(
+                $saved = $submissionModel->saveDraft(
                     (int) $project['project_id'],
                     (int) $deadline['deadline_id'],
-                    $title,
+                    $documentTitle,
                     $summary,
                     $changeNotes,
-                    $uploadedFile
+                    $uploadedFile,
+                    $item['type'] ?? 'DOCUMENT'
                 );
 
                 if (!$saved) {
                     throw new \RuntimeException(
-                        'Unable to save the Literature Review draft.'
+                        'Unable to save the submission draft.'
                     );
                 }
 
                 Session::setFlash(
                     'success',
-                    'Literature Review draft saved successfully.'
+                    $item['title'] . ' draft saved successfully.'
                 );
+
             } else {
 
-                // Official submission requires an uploaded or previously saved file.
+                // Require a new or previously saved document.
                 if (
                     !$uploadedFile &&
                     empty($draftVersion['file_path'])
                 ) {
                     throw new \RuntimeException(
-                        'Please upload your Literature Review document before submitting it for review.'
+                        'Please upload your document before submitting it for review.'
                     );
                 }
 
                 $effectiveDueAt = $deadline['effective_due_at']
                     ?? $deadline['due_at'];
 
-                $submitted = $submissionModel->submitLiteratureReview(
+                $submitted = $submissionModel->submitDocument(
                     (int) $project['project_id'],
                     (int) $deadline['deadline_id'],
-                    $title,
+                    $documentTitle,
                     $summary,
                     $changeNotes,
                     $uploadedFile,
-                    $effectiveDueAt
+                    $effectiveDueAt,
+                    $item['type'] ?? 'DOCUMENT'
                 );
 
                 if (!$submitted) {
                     throw new \RuntimeException(
-                        'Unable to submit the Literature Review for review.'
+                        'Unable to submit the document for review.'
                     );
                 }
 
                 Session::setFlash(
                     'success',
-                    'Literature Review submitted successfully for supervisor review.'
+                    $item['title'] . ' submitted successfully for supervisor review.'
                 );
             }
+
         } catch (\Throwable $e) {
 
-            // Remove newly uploaded file if the database operation failed.
+            // Remove newly uploaded file if the database operation fails.
             if (
                 $uploadedFile &&
                 !empty($uploadedFile['file_path'])
             ) {
                 $filePath = dirname(__DIR__, 2)
-                    . '/' . $uploadedFile['file_path'];
+                    . DIRECTORY_SEPARATOR
+                    . str_replace(
+                        ['/', '\\'],
+                        DIRECTORY_SEPARATOR,
+                        $uploadedFile['file_path']
+                    );
 
                 if (is_file($filePath)) {
                     @unlink($filePath);
@@ -663,23 +718,23 @@ class StudentController
             }
 
             error_log(
-                'Literature Review submission error: ' . $e->getMessage()
+                'Submission workflow error (' . $slug . '): ' . $e->getMessage()
             );
 
             Session::setFlash('error', $e->getMessage());
         }
 
-        header('Location: ' . BASE_URL . '/student/reports/literature-review');
+        header('Location: ' . $redirectUrl);
         exit;
     }
 
     /*
     |--------------------------------------------------------------------------
-    | LITERATURE REVIEW - FILE UPLOAD HELPER
+    | GENERIC SUBMISSION - FILE UPLOAD HELPER
     |--------------------------------------------------------------------------
     */
 
-    private function uploadLiteratureReviewFile(): ?array
+    private function uploadSubmissionFile(): ?array
     {
         if (!isset($_FILES['document'])) {
             return null;
@@ -737,8 +792,12 @@ class StudentController
         // Project root directory.
         $projectRoot = dirname(__DIR__, 2);
 
-        // Store outside public directory.
-        $uploadDirectory = $projectRoot . '/storage/submissions';
+        // Store files outside the public directory.
+        $uploadDirectory = $projectRoot
+            . DIRECTORY_SEPARATOR
+            . 'storage'
+            . DIRECTORY_SEPARATOR
+            . 'submissions';
 
         if (
             !is_dir($uploadDirectory) &&
@@ -750,9 +809,12 @@ class StudentController
             );
         }
 
+        // Generate a random filename.
         $fileName = bin2hex(random_bytes(16)) . '.' . $extension;
 
-        $destination = $uploadDirectory . '/' . $fileName;
+        $destination = $uploadDirectory
+            . DIRECTORY_SEPARATOR
+            . $fileName;
 
         if (!move_uploaded_file($upload['tmp_name'], $destination)) {
             throw new \RuntimeException(
@@ -769,96 +831,116 @@ class StudentController
 
     /*
     |--------------------------------------------------------------------------
-    | LITERATURE REVIEW - FINAL SUBMISSION PAGE
+    | SECURE SUBMISSION DOWNLOAD
     |--------------------------------------------------------------------------
     */
 
-    public function literatureReviewFinal()
+    public function downloadSubmission()
     {
-        $userId = (int) $_SESSION['user_id'];
-
-        $projectModel = new Project();
-        $project = $projectModel->getActiveByStudent($userId);
-
-        if (!$project) {
-            Session::setFlash(
-                'error',
-                'Please create your research project first.'
-            );
-
-            header('Location: ' . BASE_URL . '/student/project');
-            exit;
+        // Ensure the user is logged in as a student.
+        if (
+            !isset($_SESSION['user_id']) ||
+            ($_SESSION['role'] ?? '') !== 'STUDENT'
+        ) {
+            http_response_code(403);
+            exit('Access denied.');
         }
 
-        $this->requireSupervisorAssignment();
+        $studentId = (int) $_SESSION['user_id'];
+        $versionId = (int) ($_GET['version_id'] ?? 0);
 
-        $submissionModel = new Submission();
+        if ($versionId <= 0) {
+            http_response_code(400);
+            exit('Invalid version ID.');
+        }
 
-        $data = $submissionModel->getLiteratureReviewData(
-            (int) $project['project_id'],
-            $userId,
-            (int) $project['period_id']
+        // Database connection.
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Verify that the version belongs to the logged-in student
+        // and that the version has actually been submitted.
+        $stmt = $db->prepare("
+            SELECT
+                sv.file_path,
+                sv.original_filename
+            FROM submission_versions sv
+            INNER JOIN submissions s
+                ON s.submission_id = sv.submission_id
+            INNER JOIN projects p
+                ON p.project_id = s.project_id
+            WHERE sv.version_id = ?
+              AND p.student_id = ?
+              AND p.is_deleted = 0
+              AND sv.submitted_at IS NOT NULL
+            LIMIT 1
+        ");
+
+        $stmt->execute([$versionId, $studentId]);
+
+        $file = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$file || empty($file['file_path'])) {
+            http_response_code(404);
+            exit('File not found.');
+        }
+
+        // Resolve the storage directory.
+        $projectRoot = dirname(__DIR__, 2);
+
+        $storageRoot = realpath(
+            $projectRoot .
+            DIRECTORY_SEPARATOR .
+            'storage' .
+            DIRECTORY_SEPARATOR .
+            'submissions'
         );
 
-        $deadline = $data['deadline'] ?? null;
-        $submission = $data['submission'] ?? null;
-        $draftVersion = $data['draftVersion'] ?? null;
-        $versions = $data['versions'] ?? [];
-        $feedback = $data['feedback'] ?? [];
-        $academicYear = $data['academicYear'] ?? null;
-
-        // Require supervisor approval before final submission.
-        if (!$submission || $submission['status'] !== 'APPROVED') {
-            Session::setFlash(
-                'error',
-                'Your Literature Review draft must be approved by your supervisor before final submission.'
-            );
-
-            header('Location: ' . BASE_URL . '/student/reports/literature-review');
-            exit;
-        }
-
-        $csrfToken = Csrf::generateToken();
-
-        require_once __DIR__ . '/../Views/student/reports/literature-review-final.php';
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | LITERATURE REVIEW - FINAL SUBMISSION POST
-    |--------------------------------------------------------------------------
-    |
-    | The separate final-submission database operation is not implemented
-    | in Submission.php yet. This method prevents an incomplete upload
-    | from being mistaken for a successful submission.
-    |
-    */
-
-    public function literatureReviewFinalSubmit()
-    {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            header('Location: ' . BASE_URL . '/student/dashboard');
-            exit;
-        }
-
-        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
-            Session::setFlash(
-                'error',
-                'Your session has expired. Please try again.'
-            );
-
-            header('Location: ' . BASE_URL . '/student/reports/literature-review-final');
-            exit;
-        }
-
-        $this->requireSupervisorAssignment();
-
-        Session::setFlash(
-            'error',
-            'Final submission has not been connected to the database yet.'
+        $filePath = realpath(
+            $projectRoot .
+            DIRECTORY_SEPARATOR .
+            $file['file_path']
         );
 
-        header('Location: ' . BASE_URL . '/student/reports/literature-review-final');
+        // Prevent access outside storage/submissions.
+        if (
+            !$storageRoot ||
+            !$filePath ||
+            strpos(
+                $filePath,
+                $storageRoot . DIRECTORY_SEPARATOR
+            ) !== 0 ||
+            !is_file($filePath) ||
+            !is_readable($filePath)
+        ) {
+            http_response_code(404);
+            exit('File not found.');
+        }
+
+        // Prepare a safe download filename.
+        $downloadName = basename(
+            $file['original_filename'] ?: 'submission'
+        );
+
+        $downloadName = str_replace(
+            ["\r", "\n", '"'],
+            '',
+            $downloadName
+        );
+
+        // Send download headers.
+        header('Content-Type: application/octet-stream');
+
+        header(
+            'Content-Disposition: attachment; filename="' .
+            $downloadName .
+            '"'
+        );
+
+        header('Content-Length: ' . filesize($filePath));
+        header('X-Content-Type-Options: nosniff');
+
+        readfile($filePath);
         exit;
     }
 }
