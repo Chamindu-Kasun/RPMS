@@ -1,21 +1,22 @@
 <?php
+
 namespace App\Models;
 
 use PDO;
 use App\Core\Database;
 
 // User Model - Handles user data retrieval and authentication.
-class User 
+class User
 {
     private PDO $db;
 
-    public function __construct() 
+    public function __construct()
     {
         // Load database config
         $config = require __DIR__ . '/../../config/config.php';
-        
+
         // Connect to the database using the Database class
-        $this->db = Database::connection($config['db']); 
+        $this->db = Database::connection($config['db']);
     }
 
     /**
@@ -31,7 +32,7 @@ class User
         ");
         $stmt->execute([$email]);
         $result = $stmt->fetch();
-        
+
         return $result ?: null;
     }
 
@@ -48,11 +49,11 @@ class User
         ");
         $stmt->execute([$userId]);
         $result = $stmt->fetch();
-        
+
         return $result ?: null;
     }
 
-        /**
+    /**
      * Get all active supervisors for the directory.
      */
     public function getAllSupervisors(): array
@@ -82,5 +83,38 @@ class User
         ");
         $stmt->execute();
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Find user details required for password change.
+     */
+    public function findByIdForPasswordChange(int $userId): ?array
+    {
+        $stmt = $this->db->prepare("
+            SELECT user_id, password_hash, is_active
+            FROM users
+            WHERE user_id = ?
+            LIMIT 1
+        ");
+
+        $stmt->execute([$userId]);
+        $result = $stmt->fetch();
+
+        return $result ?: null;
+    }
+
+    /**
+     * Update a user's password hash.
+     */
+    public function updatePassword(int $userId, string $passwordHash): bool
+    {
+        $stmt = $this->db->prepare("
+            UPDATE users
+            SET password_hash = ?
+            WHERE user_id = ?
+            LIMIT 1
+        ");
+
+        return $stmt->execute([$passwordHash, $userId]);
     }
 }
