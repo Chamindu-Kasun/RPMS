@@ -89,19 +89,19 @@ $supervisorFeaturesEnabled =
                     Reports (Drafts)
                   </li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/proposal-draft" <?= $activePage === 'proposal-draft' ? 'aria-current="page"' : '' ?>>Research Proposal</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/research-proposal-draft" <?= $activePage === 'proposal-draft' ? 'aria-current="page"' : '' ?>>Research Proposal</a></li>
 
                   <li><a href="<?= BASE_URL ?>/student/reports/literature-review-draft" <?= $activePage === 'literature-review-draft' ? 'aria-current="page"' : '' ?>>Literature Review</a></li>
 
                   <li><a href="<?= BASE_URL ?>/student/reports/progress-report-1-draft" <?= $activePage === 'progress-report-1-draft' ? 'aria-current="page"' : '' ?>>Progress Report 1</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/methodology" <?= $activePage === 'methodology' ? 'aria-current="page"' : '' ?>>Methodology and Design</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/methodology-and-design-draft" <?= $activePage === 'methodology' ? 'aria-current="page"' : '' ?>>Methodology and Design</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/data-collection" <?= $activePage === 'data-collection' ? 'aria-current="page"' : '' ?>>Data Collection</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/data-collection-draft" <?= $activePage === 'data-collection' ? 'aria-current="page"' : '' ?>>Data Collection</a></li>
 
                   <li><a href="<?= BASE_URL ?>/student/reports/progress-report-2-draft" <?= $activePage === 'progress-report-2-draft' ? 'aria-current="page"' : '' ?>>Progress Report 2</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/final-report-draft" <?= $activePage === 'final-draft' ? 'aria-current="page"' : '' ?>>Final Dissertation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/final-dissertation-draft" <?= $activePage === 'final-draft' ? 'aria-current="page"' : '' ?>>Final Dissertation</a></li>
 
                   <li style="border-top: 1px solid #eee; margin: 8px 0;"></li>
 

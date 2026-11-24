@@ -16,12 +16,16 @@ class Submission
     }
 
     /**
-     * Load Literature Review data required by the student view.
+     * Get submission data for any configured submission.
+     *
+     * $deadlineTitle must match the title in the deadlines table.
      */
-    public function getLiteratureReviewData(
+    public function getSubmissionData(
         int $projectId,
         int $studentId,
-        int $periodId
+        int $periodId,
+        string $deadlineTitle,
+        string $type = 'DOCUMENT'
     ): array {
 
         // Get deadline and student extension.
@@ -39,13 +43,14 @@ class Submission
                 ON e.deadline_id = d.deadline_id
                 AND e.student_id = :student_id
             WHERE d.period_id = :period_id
-              AND d.title = 'Complete Literature Review'
+              AND d.title = :deadline_title
             LIMIT 1
         ");
 
         $stmt->execute([
             'student_id' => $studentId,
-            'period_id' => $periodId
+            'period_id' => $periodId,
+            'deadline_title' => $deadlineTitle
         ]);
 
         $deadline = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -59,7 +64,7 @@ class Submission
                 'latestSubmittedVersion' => null,
                 'versions' => [],
                 'feedback' => [],
-                'academicYear' => null
+                'academicYear' => $this->getAcademicYear($periodId)
             ];
         }
 
@@ -69,14 +74,15 @@ class Submission
             FROM submissions
             WHERE project_id = :project_id
               AND deadline_id = :deadline_id
-              AND type = 'DOCUMENT'
+              AND type = :type
             ORDER BY submission_id DESC
             LIMIT 1
         ");
 
         $stmt->execute([
             'project_id' => $projectId,
-            'deadline_id' => $deadline['deadline_id']
+            'deadline_id' => $deadline['deadline_id'],
+            'type' => $type
         ]);
 
         $submission = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -89,7 +95,7 @@ class Submission
 
         if ($submission) {
 
-            // Retrieve all versions.
+            // Get all versions.
             $stmt = $this->db->prepare("
                 SELECT *
                 FROM submission_versions
@@ -100,10 +106,9 @@ class Submission
             $stmt->execute([$submission['submission_id']]);
             $versions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-            // Retrieve the latest version, regardless of submission status.
             $latestVersion = $versions[0] ?? null;
 
-            // Retrieve the latest unsubmitted draft.
+            // Get latest unsubmitted draft.
             $stmt = $this->db->prepare("
                 SELECT *
                 FROM submission_versions
@@ -116,7 +121,7 @@ class Submission
             $stmt->execute([$submission['submission_id']]);
             $draftVersion = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
-            // Retrieve the latest officially submitted version.
+            // Get latest submitted version.
             $stmt = $this->db->prepare("
                 SELECT *
                 FROM submission_versions
@@ -129,7 +134,7 @@ class Submission
             $stmt->execute([$submission['submission_id']]);
             $latestSubmittedVersion = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
-            // Retrieve supervisor feedback.
+            // Get supervisor feedback.
             $stmt = $this->db->prepare("
                 SELECT
                     f.feedback_id,
@@ -152,17 +157,6 @@ class Submission
             $feedback = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
-        // Get academic year.
-        $stmt = $this->db->prepare("
-            SELECT name
-            FROM research_periods
-            WHERE period_id = ?
-            LIMIT 1
-        ");
-
-        $stmt->execute([$periodId]);
-        $academicYear = $stmt->fetchColumn() ?: null;
-
         return [
             'deadline' => $deadline,
             'submission' => $submission,
@@ -171,17 +165,37 @@ class Submission
             'latestSubmittedVersion' => $latestSubmittedVersion,
             'versions' => $versions,
             'feedback' => $feedback,
-            'academicYear' => $academicYear
+            'academicYear' => $this->getAcademicYear($periodId)
         ];
     }
 
     /**
+     * Get academic year.
+     */
+    private function getAcademicYear(int $periodId): ?string
+    {
+        $stmt = $this->db->prepare("
+            SELECT name
+            FROM research_periods
+            WHERE period_id = ?
+            LIMIT 1
+        ");
+
+        $stmt->execute([$periodId]);
+
+        return $stmt->fetchColumn() ?: null;
+    }
+
+    /**
      * Create a submission record if one does not exist.
+     *
+     * Must be called inside a transaction.
      */
     private function getOrCreateSubmission(
         int $projectId,
         int $deadlineId,
-        string $title
+        string $title,
+        string $type = 'DOCUMENT'
     ): int {
 
         $stmt = $this->db->prepare("
@@ -189,23 +203,32 @@ class Submission
             FROM submissions
             WHERE project_id = ?
               AND deadline_id = ?
-              AND type = 'DOCUMENT'
+              AND type = ?
             ORDER BY submission_id DESC
             LIMIT 1
             FOR UPDATE
         ");
 
-        $stmt->execute([$projectId, $deadlineId]);
+        $stmt->execute([
+            $projectId,
+            $deadlineId,
+            $type
+        ]);
+
         $submissionId = $stmt->fetchColumn();
 
         if ($submissionId) {
+
             $stmt = $this->db->prepare("
                 UPDATE submissions
                 SET title = ?
                 WHERE submission_id = ?
             ");
 
-            $stmt->execute([$title, $submissionId]);
+            $stmt->execute([
+                $title,
+                $submissionId
+            ]);
 
             return (int) $submissionId;
         }
@@ -219,11 +242,12 @@ class Submission
                 status,
                 current_version
             )
-            VALUES (?, 'DOCUMENT', ?, ?, 'DRAFT', 0)
+            VALUES (?, ?, ?, ?, 'DRAFT', 0)
         ");
 
         $stmt->execute([
             $projectId,
+            $type,
             $deadlineId,
             $title
         ]);
@@ -232,7 +256,7 @@ class Submission
     }
 
     /**
-     * Check whether the submission can be edited.
+     * Check whether a submission can be edited.
      */
     private function canEditSubmission(string $status): bool
     {
@@ -244,24 +268,27 @@ class Submission
     }
 
     /**
-     * Save or update a Literature Review draft.
+     * Save or update a submission draft.
      */
-    public function saveLiteratureReviewDraft(
+    public function saveDraft(
         int $projectId,
         int $deadlineId,
         string $title,
         string $summary,
         ?string $changeNotes,
-        ?array $file = null
+        ?array $file = null,
+        string $type = 'DOCUMENT'
     ): bool {
 
         try {
+
             $this->db->beginTransaction();
 
             $submissionId = $this->getOrCreateSubmission(
                 $projectId,
                 $deadlineId,
-                $title
+                $title,
+                $type
             );
 
             // Check current submission status.
@@ -298,9 +325,12 @@ class Submission
 
                 // Retain existing file if no replacement is uploaded.
                 $filePath = $file['file_path'] ?? $draft['file_path'];
+
                 $originalFilename = $file['original_filename']
                     ?? $draft['original_filename'];
-                $fileSize = $file['file_size'] ?? $draft['file_size'];
+
+                $fileSize = $file['file_size']
+                    ?? $draft['file_size'];
 
                 $stmt = $this->db->prepare("
                     UPDATE submission_versions
@@ -324,15 +354,8 @@ class Submission
 
             } else {
 
-                // Create a new draft version.
-                $stmt = $this->db->prepare("
-                    SELECT COALESCE(MAX(version_no), 0) + 1
-                    FROM submission_versions
-                    WHERE submission_id = ?
-                ");
-
-                $stmt->execute([$submissionId]);
-                $versionNo = (int) $stmt->fetchColumn();
+                // Create a new version.
+                $versionNo = $this->getNextVersionNumber($submissionId);
 
                 $stmt = $this->db->prepare("
                     INSERT INTO submission_versions (
@@ -360,14 +383,17 @@ class Submission
                 ]);
             }
 
-            // Keep the current status until the revised version is submitted.
+            // Update submission title.
             $stmt = $this->db->prepare("
                 UPDATE submissions
                 SET title = ?
                 WHERE submission_id = ?
             ");
 
-            $stmt->execute([$title, $submissionId]);
+            $stmt->execute([
+                $title,
+                $submissionId
+            ]);
 
             $this->db->commit();
 
@@ -380,7 +406,7 @@ class Submission
             }
 
             error_log(
-                'Literature Review draft error: ' . $e->getMessage()
+                'Submission draft error: ' . $e->getMessage()
             );
 
             return false;
@@ -388,25 +414,28 @@ class Submission
     }
 
     /**
-     * Submit a Literature Review draft for supervisor review.
+     * Submit a draft for review.
      */
-    public function submitLiteratureReview(
+    public function submitDocument(
         int $projectId,
         int $deadlineId,
         string $title,
         string $summary,
         ?string $changeNotes,
         ?array $file,
-        string $effectiveDueAt
+        string $effectiveDueAt,
+        string $type = 'DOCUMENT'
     ): bool {
 
         try {
+
             $this->db->beginTransaction();
 
             $submissionId = $this->getOrCreateSubmission(
                 $projectId,
                 $deadlineId,
-                $title
+                $title,
+                $type
             );
 
             // Validate current submission status.
@@ -441,10 +470,14 @@ class Submission
 
             if ($draft) {
 
+                // Use the existing file if no new file is uploaded.
                 $filePath = $file['file_path'] ?? $draft['file_path'];
+
                 $originalFilename = $file['original_filename']
                     ?? $draft['original_filename'];
-                $fileSize = $file['file_size'] ?? $draft['file_size'];
+
+                $fileSize = $file['file_size']
+                    ?? $draft['file_size'];
 
                 $stmt = $this->db->prepare("
                     UPDATE submission_versions
@@ -472,14 +505,7 @@ class Submission
             } else {
 
                 // Create a new version.
-                $stmt = $this->db->prepare("
-                    SELECT COALESCE(MAX(version_no), 0) + 1
-                    FROM submission_versions
-                    WHERE submission_id = ?
-                ");
-
-                $stmt->execute([$submissionId]);
-                $versionNo = (int) $stmt->fetchColumn();
+                $versionNo = $this->getNextVersionNumber($submissionId);
 
                 $stmt = $this->db->prepare("
                     INSERT INTO submission_versions (
@@ -524,14 +550,13 @@ class Submission
                 return false;
             }
 
-            // Calculate whether the submission is late.
-            $isLate = (
-                (new \DateTime())->getTimestamp()
-                >
-                (new \DateTime($effectiveDueAt))->getTimestamp()
-            );
+            // Calculate late submission status.
+            $now = new \DateTimeImmutable();
+            $dueAt = new \DateTimeImmutable($effectiveDueAt);
 
-            // Mark version as submitted.
+            $isLate = $now > $dueAt;
+
+            // Mark version as officially submitted.
             $stmt = $this->db->prepare("
                 UPDATE submission_versions
                 SET
@@ -545,7 +570,7 @@ class Submission
                 $versionId
             ]);
 
-            // Update main submission status.
+            // Update main submission.
             $stmt = $this->db->prepare("
                 UPDATE submissions
                 SET
@@ -572,10 +597,26 @@ class Submission
             }
 
             error_log(
-                'Literature Review submission error: ' . $e->getMessage()
+                'Document submission error: ' . $e->getMessage()
             );
 
             return false;
         }
+    }
+
+    /**
+     * Get the next version number.
+     */
+    private function getNextVersionNumber(int $submissionId): int
+    {
+        $stmt = $this->db->prepare("
+            SELECT COALESCE(MAX(version_no), 0) + 1
+            FROM submission_versions
+            WHERE submission_id = ?
+        ");
+
+        $stmt->execute([$submissionId]);
+
+        return (int) $stmt->fetchColumn();
     }
 }
