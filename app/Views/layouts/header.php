@@ -110,13 +110,13 @@ $supervisorFeaturesEnabled =
                     Reports (Final Submissions)
                   </li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/proposal" <?= $activePage === 'proposal' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Research Proposal</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/research-proposal" <?= $activePage === 'proposal' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Research Proposal</a></li>
 
                   <li><a href="<?= BASE_URL ?>/student/reports/progress-report-1" <?= $activePage === 'progress-report-1' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Progress Report 1</a></li>
 
                   <li><a href="<?= BASE_URL ?>/student/reports/progress-report-2" <?= $activePage === 'progress-report-2' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Progress Report 2</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/reports/final-report" <?= $activePage === 'final' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Final Research Dissertation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/final-dissertation" <?= $activePage === 'final' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Final Research Dissertation</a></li>
 
                   <li style="border-top: 1px solid #eee; margin: 8px 0;"></li>
 
@@ -125,11 +125,11 @@ $supervisorFeaturesEnabled =
                     Presentations (Drafts)
                   </li>
 
-                  <li><a href="<?= BASE_URL ?>/student/presentations/proposal" <?= $activePage === 'presentation-proposal' ? 'aria-current="page"' : '' ?>>Proposal Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/proposal-presentation-draft" <?= $activePage === 'presentation-proposal' ? 'aria-current="page"' : '' ?>>Proposal Presentation</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/presentations/interim" <?= $activePage === 'presentation-interim' ? 'aria-current="page"' : '' ?>>Interim Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/interim-presentation-draft" <?= $activePage === 'presentation-interim' ? 'aria-current="page"' : '' ?>>Interim Presentation</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/presentations/final" <?= $activePage === 'presentation-final' ? 'aria-current="page"' : '' ?>>Final Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/reports/final-presentation-draft" <?= $activePage === 'presentation-final' ? 'aria-current="page"' : '' ?>>Final Presentation</a></li>
 
                   <li style="border-top: 1px solid #eee; margin: 8px 0;"></li>
 
@@ -138,11 +138,11 @@ $supervisorFeaturesEnabled =
                     Presentations (Final Submissions)
                   </li>
 
-                  <li><a href="<?= BASE_URL ?>/student/defences/proposal" <?= $activePage === 'defence-proposal' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Proposal Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/defences/proposal-presentation" <?= $activePage === 'defence-proposal' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Proposal Presentation</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/defences/interim" <?= $activePage === 'defence-interim' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Interim Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/defences/interim-presentation" <?= $activePage === 'defence-interim' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Interim Presentation</a></li>
 
-                  <li><a href="<?= BASE_URL ?>/student/defences/final" <?= $activePage === 'defence-final' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Final Presentation</a></li>
+                  <li><a href="<?= BASE_URL ?>/student/defences/final-presentation" <?= $activePage === 'defence-final' ? 'aria-current="page"' : '' ?> style="color: #1a5b6b; font-weight: 600;">Final Presentation</a></li>
 
 
 

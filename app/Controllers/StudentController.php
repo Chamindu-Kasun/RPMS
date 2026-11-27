@@ -634,7 +634,7 @@ class StudentController
 
         try {
             // File upload is optional when saving a draft.
-            $uploadedFile = $this->uploadSubmissionFile();
+            $uploadedFile = $this->uploadSubmissionFile($item);
 
             if ($action === 'draft') {
 
@@ -728,13 +728,14 @@ class StudentController
         exit;
     }
 
+
     /*
     |--------------------------------------------------------------------------
     | GENERIC SUBMISSION - FILE UPLOAD HELPER
     |--------------------------------------------------------------------------
     */
 
-    private function uploadSubmissionFile(): ?array
+    private function uploadSubmissionFile(array $submissionConfig): ?array
     {
         if (!isset($_FILES['document'])) {
             return null;
@@ -747,16 +748,31 @@ class StudentController
         }
 
         if ($upload['error'] !== UPLOAD_ERR_OK) {
-            throw new \RuntimeException('The document upload failed.');
+            throw new \RuntimeException('The file upload failed.');
         }
 
-        if (!is_uploaded_file($upload['tmp_name'])) {
-            throw new \RuntimeException('Invalid uploaded document.');
+        if (
+            empty($upload['tmp_name']) ||
+            !is_uploaded_file($upload['tmp_name'])
+        ) {
+            throw new \RuntimeException('Invalid uploaded file.');
         }
 
-        if ($upload['size'] > 10 * 1024 * 1024) {
+        // Maximum file size: 10 MB
+        $maxFileSize = 10 * 1024 * 1024;
+
+        if ($upload['size'] <= 0 || $upload['size'] > $maxFileSize) {
             throw new \RuntimeException(
-                'Document size must not exceed 10 MB.'
+                'File size must be greater than 0 and must not exceed 10 MB.'
+            );
+        }
+
+        // Get permitted extensions from submissions.php
+        $allowedExtensions = $submissionConfig['allowed_extensions'] ?? [];
+
+        if (empty($allowedExtensions)) {
+            throw new \RuntimeException(
+                'No file formats have been configured for this submission.'
             );
         }
 
@@ -764,35 +780,61 @@ class StudentController
             pathinfo($upload['name'], PATHINFO_EXTENSION)
         );
 
-        if (!in_array($extension, ['pdf', 'docx'], true)) {
+        $allowedExtensions = array_map(
+            'strtolower',
+            $allowedExtensions
+        );
+
+        if (!in_array($extension, $allowedExtensions, true)) {
             throw new \RuntimeException(
-                'Only PDF and DOCX documents are allowed.'
+                'Invalid file format. Allowed formats: ' .
+                implode(', ', $allowedExtensions)
             );
         }
 
+        // Validate MIME type
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
         $mimeType = $finfo->file($upload['tmp_name']);
 
         $allowedMimeTypes = [
+
             'pdf' => [
                 'application/pdf'
             ],
+
+            'doc' => [
+                'application/msword'
+            ],
+
             'docx' => [
                 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                 'application/zip'
-            ]
+            ],
+
+            'ppt' => [
+                'application/vnd.ms-powerpoint'
+            ],
+
+            'pptx' => [
+                'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                'application/zip'
+            ],
+
         ];
 
-        if (!in_array($mimeType, $allowedMimeTypes[$extension], true)) {
+        $validMimeTypes = $allowedMimeTypes[$extension] ?? [];
+
+        if (!in_array($mimeType, $validMimeTypes, true)) {
             throw new \RuntimeException(
-                'Invalid document file format.'
+                'The uploaded file does not appear to be a valid ' .
+                strtoupper($extension) . ' file.'
             );
         }
 
-        // Project root directory.
+        // Project root directory
         $projectRoot = dirname(__DIR__, 2);
 
-        // Store files outside the public directory.
+        // Store files outside the public directory
         $uploadDirectory = $projectRoot
             . DIRECTORY_SEPARATOR
             . 'storage'
@@ -805,11 +847,11 @@ class StudentController
             !is_dir($uploadDirectory)
         ) {
             throw new \RuntimeException(
-                'Unable to create the document storage directory.'
+                'Unable to create the submission storage directory.'
             );
         }
 
-        // Generate a random filename.
+        // Generate a random filename
         $fileName = bin2hex(random_bytes(16)) . '.' . $extension;
 
         $destination = $uploadDirectory
@@ -818,7 +860,7 @@ class StudentController
 
         if (!move_uploaded_file($upload['tmp_name'], $destination)) {
             throw new \RuntimeException(
-                'Unable to save the uploaded document.'
+                'Unable to save the uploaded file.'
             );
         }
 
@@ -828,6 +870,7 @@ class StudentController
             'file_size' => (int) $upload['size']
         ];
     }
+
 
     /*
     |--------------------------------------------------------------------------
@@ -943,4 +986,115 @@ class StudentController
         readfile($filePath);
         exit;
     }
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | STUDENT DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    public function dashboard(): void
+    {
+        $userId = (int) $_SESSION['user_id'];
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // 1. Get student information
+        $userModel = new User();
+        $user = $userModel->findById($userId);
+
+        // 2. Get active project, including supervisor name
+        $projectModel = new Project();
+        $project = $projectModel->getActiveByStudent($userId);
+
+        // 3. Initialize dashboard data
+        $milestones = [];
+        $totalMilestones = 0;
+        $completedMilestones = 0;
+        $progressPercent = 0;
+        $upcomingDeadlines = [];
+        $recentFeedback = [];
+
+        if ($project) {
+
+            // 4. Get project milestones
+            $stmt = $db->prepare("
+            SELECT
+                m.title,
+                m.due_date,
+                pm.status,
+                m.is_mandatory
+            FROM milestones m
+            JOIN project_milestones pm
+                ON m.milestone_id = pm.milestone_id
+            WHERE pm.project_id = ?
+            ORDER BY m.due_date ASC
+        ");
+
+            $stmt->execute([(int) $project['project_id']]);
+            $milestones = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+            // 5. Calculate milestone progress
+            $totalMilestones = count($milestones);
+
+            foreach ($milestones as $milestone) {
+                if ($milestone['status'] === 'COMPLETED') {
+                    $completedMilestones++;
+                }
+            }
+
+            $progressPercent = $totalMilestones > 0
+                ? (int) round(
+                    ($completedMilestones / $totalMilestones) * 100
+                )
+                : 0;
+
+            // 6. Get recent supervisor feedback
+            $stmt = $db->prepare("
+            SELECT
+                f.comment,
+                f.decision,
+                f.created_at,
+                u.full_name AS supervisor_name
+            FROM feedback f
+            JOIN users u
+                ON f.reviewer_id = u.user_id
+            JOIN submission_versions sv
+                ON f.version_id = sv.version_id
+            JOIN submissions s
+                ON sv.submission_id = s.submission_id
+            WHERE s.project_id = ?
+            ORDER BY f.created_at DESC
+            LIMIT 3
+        ");
+
+            $stmt->execute([(int) $project['project_id']]);
+            $recentFeedback = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
+        // 7. Get upcoming published deadlines
+        $today = date('Y-m-d H:i:s');
+
+        $stmt = $db->prepare("
+        SELECT
+            title,
+            due_at,
+            deadline_type
+        FROM deadlines
+        WHERE status = 'PUBLISHED'
+          AND due_at > ?
+        ORDER BY due_at ASC
+        LIMIT 3
+    ");
+
+        $stmt->execute([$today]);
+        $upcomingDeadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        // 8. Load student dashboard
+        require_once __DIR__ . '/../Views/student/dashboard.php';
+    }
+
 }

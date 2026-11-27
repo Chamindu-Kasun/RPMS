@@ -64,8 +64,8 @@ if ($uri === '/login') {
 
 } elseif ($uri === '/student/dashboard') {
 
-    $controller = new \App\Controllers\DashboardController();
-    $controller->student();
+    $controller = new \App\Controllers\StudentController();
+    $controller->dashboard();
 
 } elseif ($uri === '/student/project') {
 
