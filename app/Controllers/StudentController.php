@@ -408,13 +408,39 @@ class StudentController
         require_once __DIR__ . '/../Views/student/meetings.php';
     }
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | OFFICIAL FINAL SUBMISSIONS
+    |--------------------------------------------------------------------------
+    */
+
+    public function finalSubmissions(string $slug): void
+    {
+        $config = $this->getSubmissionConfig($slug);
+
+        // Only entries configured under 'finals' are accepted here.
+        if (!$config || $config['category'] !== 'finals') {
+            http_response_code(404);
+            exit('Final submission not found.');
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->submissionSubmit($slug, true);
+            return;
+        }
+
+        $this->submission($slug, true);
+    }
+
+
     /*
     |--------------------------------------------------------------------------
     | GENERIC SUBMISSION PAGE
     |--------------------------------------------------------------------------
     */
 
-    public function submission(string $slug): void
+    public function submission(string $slug, bool $isFinalRoute = false): void
     {
         $userId = (int) $_SESSION['user_id'];
 
@@ -435,7 +461,11 @@ class StudentController
         // Get the submission configuration.
         $config = $this->getSubmissionConfig($slug);
 
-        if (!$config) {
+        if (
+            !$config ||
+            ($isFinalRoute && $config['category'] !== 'finals') ||
+            (!$isFinalRoute && $config['category'] !== 'drafts')
+        ) {
             http_response_code(404);
             exit('Submission page not found.');
         }
@@ -457,6 +487,7 @@ class StudentController
         // Variables used by the common view.
         $title = $item['title'];
         $submissionConfig = $item;
+        $evaluator = $item['evaluator'] ?? 'SUPERVISOR';
 
         $deadline = $data['deadline'] ?? null;
         $submission = $data['submission'] ?? null;
@@ -469,7 +500,13 @@ class StudentController
 
         $csrfToken = Csrf::generateToken();
 
-        require __DIR__ . '/../Views/student/reports/submission-draft.php';
+
+
+        if ($isFinalRoute) {
+            require __DIR__ . '/../Views/student/reports/final/submission.php';
+        } else {
+            require __DIR__ . '/../Views/student/reports/submission-draft.php';
+        }
     }
 
     /*
@@ -478,9 +515,11 @@ class StudentController
     |--------------------------------------------------------------------------
     */
 
-    public function submissionSubmit(string $slug): void
+    public function submissionSubmit(string $slug, bool $isFinalRoute = false): void
     {
-        $redirectUrl = BASE_URL . '/student/reports/' . rawurlencode($slug);
+        $redirectUrl = $isFinalRoute
+            ? BASE_URL . '/student/reports/final/' . rawurlencode($slug)
+            : BASE_URL . '/student/reports/' . rawurlencode($slug);
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Location: ' . $redirectUrl);
@@ -501,7 +540,11 @@ class StudentController
         // Validate submission configuration.
         $config = $this->getSubmissionConfig($slug);
 
-        if (!$config) {
+        if (
+            !$config ||
+            ($isFinalRoute && $config['category'] !== 'finals') ||
+            (!$isFinalRoute && $config['category'] !== 'drafts')
+        ) {
             http_response_code(404);
             exit('Submission page not found.');
         }
@@ -691,9 +734,15 @@ class StudentController
                     );
                 }
 
+                $evaluator = $item['evaluator'] ?? 'SUPERVISOR';
+
+                $reviewMessage = $evaluator === 'PANEL'
+                    ? 'panel evaluation'
+                    : 'supervisor review';
+
                 Session::setFlash(
                     'success',
-                    $item['title'] . ' submitted successfully for supervisor review.'
+                    $item['title'] . ' submitted successfully for ' . $reviewMessage . '.'
                 );
             }
 

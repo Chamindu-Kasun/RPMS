@@ -1,4 +1,3 @@
-
 <?php
 
 return [
@@ -15,6 +14,7 @@ return [
             'title' => 'Research Proposal',
             'deadline_title' => 'Research Proposal',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -22,6 +22,7 @@ return [
             'title' => 'Literature Review',
             'deadline_title' => 'Complete Literature Review',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -29,6 +30,7 @@ return [
             'title' => 'Progress Report 1',
             'deadline_title' => 'Progress Report 1',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -36,6 +38,7 @@ return [
             'title' => 'Methodology and Design',
             'deadline_title' => 'Methodology and Design',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -43,6 +46,7 @@ return [
             'title' => 'Data Collection',
             'deadline_title' => 'Data Collection',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -50,6 +54,7 @@ return [
             'title' => 'Progress Report 2',
             'deadline_title' => 'Progress Report 2',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -57,6 +62,7 @@ return [
             'title' => 'Final Dissertation',
             'deadline_title' => 'Final Dissertation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -70,6 +76,7 @@ return [
             'title' => 'Proposal Presentation',
             'deadline_title' => 'Proposal Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 
@@ -77,6 +84,7 @@ return [
             'title' => 'Interim Presentation',
             'deadline_title' => 'Interim Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 
@@ -84,6 +92,7 @@ return [
             'title' => 'Final Presentation',
             'deadline_title' => 'Final Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 
@@ -97,10 +106,11 @@ return [
 
     'finals' => [
 
-            'research-proposal' => [
+        'research-proposal' => [
             'title' => 'Research Proposal',
             'deadline_title' => 'Research Proposal',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -108,6 +118,7 @@ return [
             'title' => 'Progress Report 1',
             'deadline_title' => 'Progress Report 1',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -115,6 +126,7 @@ return [
             'title' => 'Progress Report 2',
             'deadline_title' => 'Progress Report 2',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -122,6 +134,7 @@ return [
             'title' => 'Final Dissertation',
             'deadline_title' => 'Final Dissertation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'SUPERVISOR',
             'allowed_extensions' => ['pdf', 'doc', 'docx'],
         ],
 
@@ -135,6 +148,7 @@ return [
             'title' => 'Proposal Presentation',
             'deadline_title' => 'Proposal Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'PANEL',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 
@@ -142,6 +156,7 @@ return [
             'title' => 'Interim Presentation',
             'deadline_title' => 'Interim Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'PANEL',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 
@@ -149,6 +164,7 @@ return [
             'title' => 'Final Presentation',
             'deadline_title' => 'Final Presentation',
             'type' => 'DOCUMENT',
+            'evaluator' => 'PANEL',
             'allowed_extensions' => ['ppt', 'pptx'],
         ],
 

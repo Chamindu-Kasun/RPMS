@@ -100,7 +100,17 @@ if ($uri === '/login') {
 
 /*
 |--------------------------------------------------------------------------
-| Student Submissions (Drafts and Finals)
+| Student Official Final Submissions
+|--------------------------------------------------------------------------
+*/
+} elseif (preg_match('/^\/student\/reports\/final\/([a-z0-9-]+)$/', $uri, $matches)) {
+
+    $controller = new \App\Controllers\StudentController();
+    $controller->finalSubmissions($matches[1]);
+
+/*
+|--------------------------------------------------------------------------
+| Student Submissions (Drafts)
 |--------------------------------------------------------------------------
 */
 
