@@ -11,6 +11,9 @@ use DateTime;
 
 class CoordinatorController
 {
+    /** Allowed research-period length, in months. */
+    public const MIN_PERIOD_MONTHS = 1;
+    public const MAX_PERIOD_MONTHS = 24;
     private $db;
 
     public function __construct()
@@ -46,7 +49,8 @@ class CoordinatorController
         $completedProjects = 0;
 
         foreach ($allProjects as $p) {
-            if ($p['supervisor_id'] === null && $p['status'] !== 'AWAITING_SUPERVISOR') $studentsWithoutSupervisor++;
+            // FIX: empty() handles null, "0", and "" from the DB driver.
+            if (empty($p['supervisor_id'])) $studentsWithoutSupervisor++;
             if ($p['status'] === 'AWAITING_SUPERVISOR') $pendingInvitations++;
             if ($p['status'] === 'PROPOSAL_SUBMITTED') $pendingReviews++;
             if ($p['status'] === 'COMPLETED') $completedProjects++;
@@ -85,7 +89,8 @@ class CoordinatorController
             $sql .= " AND p.supervisor_id IS NULL";
         } elseif (!empty($_GET['supervisor_id'])) {
             $sql .= " AND p.supervisor_id = ?";
-            $params[] = $_GET['supervisor_id'];
+            // FIX: cast to int for clarity/safety.
+            $params[] = (int) $_GET['supervisor_id'];
         }
 
         // 3. Order
@@ -158,127 +163,568 @@ class CoordinatorController
 
     public function users()
     {
-        // --- HANDLE FORM SUBMISSIONS ---
+        $redirectUrl = BASE_URL . '/coordinator/users';
+
+        // -------------------------------------------------
+        // HANDLE FORM SUBMISSIONS
+        // -------------------------------------------------
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-            if (!\App\Core\Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
-                \App\Core\Session::setFlash('error', 'Invalid session.');
-                header('Location: ' . BASE_URL . '/coordinator/users');
+            if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+                Session::setFlash('error', 'Invalid session. Please try again.');
+                header('Location: ' . $redirectUrl);
                 exit;
             }
 
             $action = $_POST['action'] ?? 'create';
-            $userId = (int)($_POST['user_id'] ?? 0);
+            $userId = (int) ($_POST['user_id'] ?? 0);
 
-            // ============================================
-            // DEACTIVATE (Soft Delete)
-            // ============================================
-            if ($action === 'deactivate' && $userId > 0) {
-                // Prevent deactivating yourself
-                if ($userId === $_SESSION['user_id']) {
-                    \App\Core\Session::setFlash('error', 'You cannot deactivate your own account.');
-                    header('Location: ' . BASE_URL . '/coordinator/users');
+            try {
+
+                // -----------------------------------------
+                // DEACTIVATE GLOBAL USER ACCOUNT
+                // -----------------------------------------
+                if ($action === 'deactivate') {
+
+                    if ($userId <= 0) {
+                        throw new \RuntimeException('Invalid user selected.');
+                    }
+
+                    if ($userId === (int) $_SESSION['user_id']) {
+                        throw new \RuntimeException('You cannot deactivate your own account.');
+                    }
+
+                    $stmt = $this->db->prepare("
+                    UPDATE users
+                    SET is_active = 0
+                    WHERE user_id = ?
+                ");
+                    $stmt->execute([$userId]);
+
+                    Session::setFlash('success', 'User account deactivated successfully.');
+                    header('Location: ' . $redirectUrl);
                     exit;
                 }
 
-                $stmt = $this->db->prepare("UPDATE users SET is_active = 0 WHERE user_id = ?");
-                $stmt->execute([$userId]);
-                \App\Core\Session::setFlash('success', 'User deactivated. They can no longer log in.');
-                header('Location: ' . BASE_URL . '/coordinator/users');
-                exit;
-            }
+                // -----------------------------------------
+                // REACTIVATE GLOBAL USER ACCOUNT
+                // -----------------------------------------
+                if ($action === 'reactivate') {
 
-            // ============================================
-            // REACTIVATE
-            // ============================================
-            if ($action === 'reactivate' && $userId > 0) {
-                $stmt = $this->db->prepare("UPDATE users SET is_active = 1 WHERE user_id = ?");
-                $stmt->execute([$userId]);
-                \App\Core\Session::setFlash('success', 'User reactivated.');
-                header('Location: ' . BASE_URL . '/coordinator/users');
-                exit;
-            }
+                    if ($userId <= 0) {
+                        throw new \RuntimeException('Invalid user selected.');
+                    }
 
-            // ============================================
-            // EDIT (Update an existing user)
-            // ============================================
-            if ($action === 'edit' && $userId > 0) {
-                $fullName = trim($_POST['full_name'] ?? '');
-                $email = trim($_POST['email'] ?? '');
-                $role = $_POST['role'] ?? '';
-                $regNo = trim($_POST['registration_no'] ?? '');
-                $department = $_POST['department'] ?? '';
-                $password = $_POST['temporary_password'] ?? '';
-                $isEligible = isset($_POST['is_eligible']) ? 1 : 0;
-                $isActive = isset($_POST['is_active']) ? 1 : 0;
-
-                // Build the update query (only change password if provided)
-                $sql = "UPDATE users SET full_name = ?, email = ?, role = ?, registration_no = ?, department = ?, is_eligible = ?, is_active = ?";
-                $params = [$fullName, $email, $role, $regNo, $department, $isEligible, $isActive];
-
-                if (!empty($password)) {
-                    $sql .= ", password_hash = ?";
-                    $params[] = password_hash($password, PASSWORD_BCRYPT);
-                }
-
-                $sql .= " WHERE user_id = ?";
-                $params[] = $userId;
-
-                try {
-                    $stmt = $this->db->prepare($sql);
-                    $stmt->execute($params);
-                    \App\Core\Session::setFlash('success', 'User updated successfully.');
-                } catch (\PDOException $e) {
-                    \App\Core\Session::setFlash('error', 'Update failed. Email or Registration No might be duplicated.');
-                }
-                header('Location: ' . BASE_URL . '/coordinator/users');
-                exit;
-            }
-
-            // ============================================
-            // CREATE (New user)
-            // ============================================
-            $fullName = trim($_POST['full_name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $role = $_POST['role'] ?? '';
-            $regNo = trim($_POST['registration_no'] ?? '');
-            $department = $_POST['department'] ?? '';
-            $password = $_POST['temporary_password'] ?? '';
-            $isEligible = isset($_POST['is_eligible']) ? 1 : 0;
-            $isActive = isset($_POST['is_active']) ? 1 : 0;
-
-            if (empty($fullName) || empty($email) || empty($role) || empty($regNo) || empty($department) || empty($password)) {
-                \App\Core\Session::setFlash('error', 'All required fields must be filled.');
-                header('Location: ' . BASE_URL . '/coordinator/users');
-                exit;
-            }
-
-            $passwordHash = password_hash($password, PASSWORD_BCRYPT);
-
-            try {
-                $stmt = $this->db->prepare("
-                    INSERT INTO users (full_name, email, password_hash, role, registration_no, department, is_eligible, is_active) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    $stmt = $this->db->prepare("
+                    UPDATE users
+                    SET is_active = 1
+                    WHERE user_id = ?
                 ");
-                $stmt->execute([$fullName, $email, $passwordHash, $role, $regNo, $department, $isEligible, $isActive]);
-                \App\Core\Session::setFlash('success', 'User account created successfully!');
-            } catch (\PDOException $e) {
-                \App\Core\Session::setFlash('error', 'Failed to create user. Email or Registration No already exists.');
+                    $stmt->execute([$userId]);
+
+                    Session::setFlash('success', 'User account reactivated successfully.');
+                    header('Location: ' . $redirectUrl);
+                    exit;
+                }
+
+                // -----------------------------------------
+                // ASSIGN EXISTING USER TO ACTIVE PERIOD
+                // -----------------------------------------
+                if ($action === 'assign_period') {
+
+                    if ($userId <= 0) {
+                        throw new \RuntimeException('Invalid user selected.');
+                    }
+
+                    $this->db->beginTransaction();
+
+                    // Get the active research period from the database.
+                    $periodStmt = $this->db->query("
+                    SELECT period_id, name
+                    FROM research_periods
+                    WHERE is_active = 1
+                    LIMIT 1
+                    FOR UPDATE
+                ");
+
+                    $activePeriod = $periodStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$activePeriod) {
+                        throw new \RuntimeException(
+                            'There is no active research period. Activate a research period before assigning users.'
+                        );
+                    }
+
+                    // Verify that the account exists and is not a coordinator.
+                    $userStmt = $this->db->prepare("
+                    SELECT user_id, role
+                    FROM users
+                    WHERE user_id = ?
+                    LIMIT 1
+                ");
+                    $userStmt->execute([$userId]);
+                    $user = $userStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$user) {
+                        throw new \RuntimeException('User account not found.');
+                    }
+
+                    if (!in_array($user['role'], ['STUDENT', 'SUPERVISOR'], true)) {
+                        throw new \RuntimeException(
+                            'Coordinators do not require research-period assignments.'
+                        );
+                    }
+
+                    // Check whether an assignment already exists.
+                    $assignmentStmt = $this->db->prepare("
+                    SELECT is_active
+                    FROM research_period_users
+                    WHERE period_id = ?
+                      AND user_id = ?
+                    LIMIT 1
+                ");
+                    $assignmentStmt->execute([
+                        $activePeriod['period_id'],
+                        $userId
+                    ]);
+
+                    $existingAssignment = $assignmentStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if ($existingAssignment) {
+
+                        if ((int) $existingAssignment['is_active'] === 1) {
+                            throw new \RuntimeException(
+                                'This user is already assigned to the active research period.'
+                            );
+                        }
+
+                        // FIX: also sync the role when reactivating an existing
+                        // historical assignment, in case users.role was corrected.
+                        $updateStmt = $this->db->prepare("
+                        UPDATE research_period_users
+                        SET is_active = 1, role = ?
+                        WHERE period_id = ?
+                          AND user_id = ?
+                    ");
+                        $updateStmt->execute([
+                            $user['role'],
+                            $activePeriod['period_id'],
+                            $userId
+                        ]);
+
+                        $message = 'Existing research-period assignment reactivated.';
+                    } else {
+
+                        // New period assignment.
+                        $insertStmt = $this->db->prepare("
+                        INSERT INTO research_period_users (
+                            period_id,
+                            user_id,
+                            role,
+                            is_eligible,
+                            is_active
+                        )
+                        VALUES (?, ?, ?, 0, 1)
+                    ");
+
+                        $insertStmt->execute([
+                            $activePeriod['period_id'],
+                            $userId,
+                            $user['role']
+                        ]);
+
+                        $message = 'User assigned to ' . $activePeriod['name'] . ' successfully.';
+                    }
+
+                    $this->db->commit();
+
+                    Session::setFlash('success', $message);
+                    header('Location: ' . $redirectUrl);
+                    exit;
+                }
+
+                // -----------------------------------------
+                // EDIT EXISTING USER
+                // -----------------------------------------
+                if ($action === 'edit') {
+
+                    if ($userId <= 0) {
+                        throw new \RuntimeException('Invalid user selected.');
+                    }
+
+                    $fullName = trim($_POST['full_name'] ?? '');
+                    $email = trim($_POST['email'] ?? '');
+                    $regNo = trim($_POST['registration_no'] ?? '');
+                    $department = trim($_POST['department'] ?? '');
+                    $password = $_POST['temporary_password'] ?? '';
+                    $isActive = isset($_POST['is_active']) ? 1 : 0;
+
+                    // Eligibility and membership apply only to the active period.
+                    $isEligible = isset($_POST['is_eligible']) ? 1 : 0;
+                    $periodIsActive = isset($_POST['period_is_active']) ? 1 : 0;
+
+                    if (
+                        $fullName === '' ||
+                        $email === '' ||
+                        $regNo === '' ||
+                        $department === ''
+                    ) {
+                        throw new \RuntimeException('Please complete all required fields.');
+                    }
+
+                    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                        throw new \RuntimeException('Please enter a valid email address.');
+                    }
+
+                    $this->db->beginTransaction();
+
+                    // Get the user's existing role.
+                    // Role changes are deliberately not allowed.
+                    $userStmt = $this->db->prepare("
+                    SELECT role
+                    FROM users
+                    WHERE user_id = ?
+                    LIMIT 1
+                    FOR UPDATE
+                ");
+                    $userStmt->execute([$userId]);
+                    $existingUser = $userStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$existingUser) {
+                        throw new \RuntimeException('User account not found.');
+                    }
+
+                    // Update global account information.
+                    $sql = "
+                    UPDATE users
+                    SET
+                        full_name = ?,
+                        email = ?,
+                        registration_no = ?,
+                        department = ?,
+                        is_active = ?
+                ";
+
+                    $params = [
+                        $fullName,
+                        $email,
+                        $regNo,
+                        $department,
+                        $isActive
+                    ];
+
+                    if ($password !== '') {
+
+                        if (strlen($password) < 8) {
+                            throw new \RuntimeException(
+                                'The new password must contain at least 8 characters.'
+                            );
+                        }
+
+                        $sql .= ", password_hash = ?";
+                        $params[] = password_hash($password, PASSWORD_DEFAULT);
+                    }
+
+                    $sql .= " WHERE user_id = ?";
+                    $params[] = $userId;
+
+                    $updateUserStmt = $this->db->prepare($sql);
+                    $updateUserStmt->execute($params);
+
+                    // Update period-specific information only if the user
+                    // already has an assignment in the active period.
+                    if ($existingUser['role'] !== 'COORDINATOR') {
+
+                        $periodStmt = $this->db->query("
+                        SELECT period_id
+                        FROM research_periods
+                        WHERE is_active = 1
+                        LIMIT 1
+                    ");
+
+                        $activePeriodId = $periodStmt->fetchColumn();
+
+                        if ($activePeriodId) {
+
+                            $assignmentStmt = $this->db->prepare("
+                            SELECT user_id
+                            FROM research_period_users
+                            WHERE period_id = ?
+                              AND user_id = ?
+                            LIMIT 1
+                        ");
+
+                            $assignmentStmt->execute([
+                                $activePeriodId,
+                                $userId
+                            ]);
+
+                            $hasAssignment = $assignmentStmt->fetchColumn();
+
+                            if ($hasAssignment) {
+
+                                // Supervisors are never marked as eligible students.
+                                if ($existingUser['role'] === 'SUPERVISOR') {
+                                    $isEligible = 0;
+                                }
+
+                                $updateAssignmentStmt = $this->db->prepare("
+                                UPDATE research_period_users
+                                SET
+                                    is_eligible = ?,
+                                    is_active = ?
+                                WHERE period_id = ?
+                                  AND user_id = ?
+                            ");
+
+                                $updateAssignmentStmt->execute([
+                                    $isEligible,
+                                    $periodIsActive,
+                                    $activePeriodId,
+                                    $userId
+                                ]);
+                            }
+                        }
+                    }
+
+                    $this->db->commit();
+
+                    Session::setFlash('success', 'User details updated successfully.');
+                    header('Location: ' . $redirectUrl);
+                    exit;
+                }
+
+                // -----------------------------------------
+                // CREATE NEW USER
+                // -----------------------------------------
+                if ($action === 'create') {
+
+                    $fullName = trim($_POST['full_name'] ?? '');
+                    $email = trim($_POST['email'] ?? '');
+                    $role = $_POST['role'] ?? '';
+                    $regNo = trim($_POST['registration_no'] ?? '');
+                    $department = trim($_POST['department'] ?? '');
+                    $password = $_POST['temporary_password'] ?? '';
+                    $isEligible = isset($_POST['is_eligible']) ? 1 : 0;
+                    $isActive = isset($_POST['is_active']) ? 1 : 0;
+
+                    if (
+                        $fullName === '' ||
+                        $email === '' ||
+                        $role === '' ||
+                        $regNo === '' ||
+                        $department === '' ||
+                        $password === ''
+                    ) {
+                        throw new \RuntimeException('Please complete all required fields.');
+                    }
+
+                    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                        throw new \RuntimeException('Please enter a valid email address.');
+                    }
+
+                    if (strlen($password) < 8) {
+                        throw new \RuntimeException(
+                            'The temporary password must contain at least 8 characters.'
+                        );
+                    }
+
+                    if (!in_array($role, ['STUDENT', 'SUPERVISOR', 'COORDINATOR'], true)) {
+                        throw new \RuntimeException('Invalid user role selected.');
+                    }
+
+                    // Only students can be eligible.
+                    if ($role !== 'STUDENT') {
+                        $isEligible = 0;
+                    }
+
+                    $this->db->beginTransaction();
+
+                    $activePeriod = null;
+
+                    // Coordinators do not need a research-period assignment.
+                    // Students and supervisors must have an active period.
+                    if ($role !== 'COORDINATOR') {
+
+                        $periodStmt = $this->db->query("
+                        SELECT period_id, name
+                        FROM research_periods
+                        WHERE is_active = 1
+                        LIMIT 1
+                        FOR UPDATE
+                    ");
+
+                        $activePeriod = $periodStmt->fetch(PDO::FETCH_ASSOC);
+
+                        if (!$activePeriod) {
+                            throw new \RuntimeException(
+                                'You must activate a research period before creating a student or supervisor account.'
+                            );
+                        }
+                    }
+
+                    // Create the permanent user account.
+                    // The old users.is_eligible column is no longer used
+                    // as the source of eligibility.
+                    $insertUserStmt = $this->db->prepare("
+                    INSERT INTO users (
+                        full_name,
+                        email,
+                        password_hash,
+                        role,
+                        registration_no,
+                        department,
+                        is_eligible,
+                        is_active
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+                ");
+
+                    $insertUserStmt->execute([
+                        $fullName,
+                        $email,
+                        password_hash($password, PASSWORD_DEFAULT),
+                        $role,
+                        $regNo,
+                        $department,
+                        $isActive
+                    ]);
+
+                    $newUserId = (int) $this->db->lastInsertId();
+
+                    // Create the period assignment for students and supervisors.
+                    if ($role !== 'COORDINATOR') {
+
+                        $insertAssignmentStmt = $this->db->prepare("
+                        INSERT INTO research_period_users (
+                            period_id,
+                            user_id,
+                            role,
+                            is_eligible,
+                            is_active
+                        )
+                        VALUES (?, ?, ?, ?, 1)
+                    ");
+
+                        $insertAssignmentStmt->execute([
+                            $activePeriod['period_id'],
+                            $newUserId,
+                            $role,
+                            $role === 'STUDENT' ? $isEligible : 0
+                        ]);
+                    }
+
+                    $this->db->commit();
+
+                    Session::setFlash(
+                        'success',
+                        $role === 'COORDINATOR'
+                            ? 'Coordinator account created successfully.'
+                            : 'User account and ' . $activePeriod['name'] . ' assignment created successfully.'
+                    );
+
+                    header('Location: ' . $redirectUrl);
+                    exit;
+                }
+
+                throw new \RuntimeException('Invalid user-management action.');
+            } catch (\Throwable $e) {
+                // FIX: leading backslash so this actually catches \Throwable,
+                // not App\Controllers\Throwable.
+
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+
+                if ($e instanceof PDOException) {
+
+                    // SQLSTATE 23000 commonly indicates a duplicate unique value.
+                    if ($e->getCode() === '23000') {
+                        Session::setFlash(
+                            'error',
+                            'Could not save the user. The email address or registration number may already exist, or the period assignment may already exist.'
+                        );
+                    } else {
+                        Session::setFlash(
+                            'error',
+                            'A database error occurred while saving the user.'
+                        );
+                    }
+                } else {
+                    Session::setFlash('error', $e->getMessage());
+                }
+
+                header('Location: ' . $redirectUrl);
+                exit;
             }
-            header('Location: ' . BASE_URL . '/coordinator/users');
-            exit;
         }
 
-        // --- SHOW THE PAGE ---
-        $stmt = $this->db->query("SELECT * FROM users ORDER BY role, full_name");
-        $users = $stmt->fetchAll();
+        // -------------------------------------------------
+        // FETCH DATA FOR THE USERS PAGE
+        // -------------------------------------------------
+
+        // Get the active research period.
+        $periodStmt = $this->db->query("
+        SELECT period_id, name, start_date, end_date
+        FROM research_periods
+        WHERE is_active = 1
+        LIMIT 1
+    ");
+
+        $activePeriod = $periodStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $users = [];
+
+        if ($activePeriod) {
+
+            $activePeriodId = (int) $activePeriod['period_id'];
+
+            // Get only users assigned to the active research period,
+            // plus coordinators who are independent of research periods.
+            $stmt = $this->db->prepare("
+        SELECT
+            u.user_id,
+            u.full_name,
+            u.email,
+            u.role,
+            u.registration_no,
+            u.department,
+            u.is_active,
+            rpu.period_id AS assigned_period_id,
+            rpu.is_eligible AS period_is_eligible,
+            rpu.is_active AS period_is_active
+
+        FROM users u
+
+        LEFT JOIN research_period_users rpu
+            ON rpu.user_id = u.user_id
+            AND rpu.period_id = ?
+
+        WHERE
+            (
+                u.role IN ('STUDENT', 'SUPERVISOR')
+                AND rpu.user_id IS NOT NULL
+            )
+            OR u.role = 'COORDINATOR'
+
+        ORDER BY
+            FIELD(u.role, 'COORDINATOR', 'SUPERVISOR', 'STUDENT'),
+            u.full_name ASC
+    ");
+
+            $stmt->execute([$activePeriodId]);
+
+            $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         require_once __DIR__ . '/../Views/coordinator/users.php';
     }
 
+
     public function researchPeriod()
     {
-        // --- HANDLE FORM SUBMISSIONS ---
+        // -------------------------------------------------
+        // HANDLE FORM SUBMISSIONS
+        // -------------------------------------------------
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!\App\Core\Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
@@ -288,73 +734,295 @@ class CoordinatorController
             }
 
             $action = $_POST['action'] ?? 'create';
-            $periodId = (int)($_POST['period_id'] ?? 0);
+            $periodId = (int) ($_POST['period_id'] ?? 0);
             $name = trim($_POST['name'] ?? '');
             $startDate = $_POST['start_date'] ?? '';
             $endDate = $_POST['end_date'] ?? '';
             $isActive = isset($_POST['is_active']) ? 1 : 0;
 
-            if (empty($name) || empty($startDate) || empty($endDate)) {
+            // Validate required fields.
+            if ($name === '' || $startDate === '' || $endDate === '') {
                 \App\Core\Session::setFlash('error', 'All fields are required.');
                 header('Location: ' . BASE_URL . '/coordinator/research-period');
                 exit;
             }
 
-            if (strtotime($endDate) <= strtotime($startDate)) {
-                \App\Core\Session::setFlash('error', 'End date must be after the start date.');
+            // Check getLastErrors() immediately after each parse.
+            $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $startDate);
+            $startErrors = \DateTimeImmutable::getLastErrors();
+
+            $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $endDate);
+            $endErrors = \DateTimeImmutable::getLastErrors();
+
+            $invalidStart = (
+                !$start ||
+                ($startErrors !== false &&
+                    ($startErrors['warning_count'] > 0 || $startErrors['error_count'] > 0)) ||
+                $start->format('Y-m-d') !== $startDate
+            );
+
+            $invalidEnd = (
+                !$end ||
+                ($endErrors !== false &&
+                    ($endErrors['warning_count'] > 0 || $endErrors['error_count'] > 0)) ||
+                $end->format('Y-m-d') !== $endDate
+            );
+
+            if ($invalidStart || $invalidEnd) {
+                \App\Core\Session::setFlash('error', 'Please enter valid dates.');
                 header('Location: ' . BASE_URL . '/coordinator/research-period');
                 exit;
             }
 
-            // If activating this period, deactivate all others first
-            // (The DB has a UNIQUE key on active_key, so we must do this in a transaction)
-            $this->db->beginTransaction();
-            try {
-                if ($isActive) {
-                    $this->db->exec("UPDATE research_periods SET is_active = 0");
-                }
+            if ($endDate <= $startDate) {
+                \App\Core\Session::setFlash(
+                    'error',
+                    'End date must be after the start date.'
+                );
 
-                if ($action === 'edit' && $periodId > 0) {
+                header('Location: ' . BASE_URL . '/coordinator/research-period');
+                exit;
+            }
+
+            // -------------------------------------------------
+            // GUARD: period length must be within the allowed range
+            // -------------------------------------------------
+            $startObj = new \DateTimeImmutable($startDate);
+            $minEnd = $startObj->modify('+' . self::MIN_PERIOD_MONTHS . ' months')->format('Y-m-d');
+            $maxEnd = $startObj->modify('+' . self::MAX_PERIOD_MONTHS . ' months')->format('Y-m-d');
+
+            if ($endDate < $minEnd || $endDate > $maxEnd) {
+                \App\Core\Session::setFlash(
+                    'error',
+                    'The end date must be between ' . $minEnd . ' and ' . $maxEnd . '.'
+                );
+                header('Location: ' . BASE_URL . '/coordinator/research-period');
+                exit;
+            }
+
+            // Today's date, used by the activation rules below.
+            $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
+
+            // -------------------------------------------------
+            // SAVE RESEARCH PERIOD
+            // -------------------------------------------------
+            try {
+
+                $this->db->beginTransaction();
+
+                if ($action === 'edit') {
+
+                    if ($periodId <= 0) {
+                        throw new \RuntimeException('Invalid research period.');
+                    }
+
+                    // Lock the existing period.
+                    $existingPeriodStmt = $this->db->prepare("
+                SELECT start_date, end_date, is_active
+                FROM research_periods
+                WHERE period_id = ?
+                FOR UPDATE
+            ");
+
+                    $existingPeriodStmt->execute([$periodId]);
+                    $existingPeriod = $existingPeriodStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$existingPeriod) {
+                        throw new \RuntimeException('Research period not found.');
+                    }
+
+                    $wasActive = (int) $existingPeriod['is_active'] === 1;
+
+                    // Ended, inactive periods are read-only.
+                    if (!$wasActive && $existingPeriod['end_date'] < $today) {
+                        throw new \RuntimeException(
+                            'This research period has ended and can no longer be edited.'
+                        );
+                    }
+
+                    // One period must always be active.
+                    if (!$isActive) {
+                        $othersStmt = $this->db->prepare("
+                    SELECT COUNT(*)
+                    FROM research_periods
+                    WHERE is_active = 1
+                      AND period_id <> ?
+                ");
+                        $othersStmt->execute([$periodId]);
+
+                        if ((int) $othersStmt->fetchColumn() === 0) {
+                            throw new \RuntimeException(
+                                'At least one research period must be active. Activate another period to switch.'
+                            );
+                        }
+                    }
+
+                    // Only a period that is becoming active must not be in the past.
+                    if ($isActive && !$wasActive && $endDate < $today) {
+                        throw new \RuntimeException(
+                            'You cannot make a past research period active. The end date must be today or later to activate it.'
+                        );
+                    }
+
+                    // Check whether the dates have changed.
+                    $datesChanged = (
+                        $existingPeriod['start_date'] !== $startDate ||
+                        $existingPeriod['end_date'] !== $endDate
+                    );
+
+                    // Prevent changing period boundaries after schedule creation.
+                    if ($datesChanged) {
+
+                        $scheduleCountStmt = $this->db->prepare("
+                    SELECT
+                        (SELECT COUNT(*)
+                         FROM deadlines
+                         WHERE period_id = ?) +
+                        (SELECT COUNT(*)
+                         FROM milestones
+                         WHERE period_id = ?) AS total_records
+                ");
+
+                        $scheduleCountStmt->execute([$periodId, $periodId]);
+
+                        $scheduleCount = (int) $scheduleCountStmt->fetchColumn();
+
+                        if ($scheduleCount > 0) {
+                            throw new \RuntimeException(
+                                'The start and end dates cannot be changed because this research period already has schedule records. Adjust draft dates through Schedule Review instead.'
+                            );
+                        }
+                    }
+
+                    // Deactivate other periods if this period is being activated.
+                    if ($isActive) {
+                        $deactivateStmt = $this->db->prepare("
+                    UPDATE research_periods
+                    SET is_active = 0
+                    WHERE period_id <> ?
+                ");
+
+                        $deactivateStmt->execute([$periodId]);
+                    }
+
+                    // Update the selected period.
                     $stmt = $this->db->prepare("
-                        UPDATE research_periods 
-                        SET name = ?, start_date = ?, end_date = ?, is_active = ? 
-                        WHERE period_id = ?
-                    ");
-                    $stmt->execute([$name, $startDate, $endDate, $isActive, $periodId]);
-                    \App\Core\Session::setFlash('success', 'Research period updated.');
+                UPDATE research_periods
+                SET
+                    name = ?,
+                    start_date = ?,
+                    end_date = ?,
+                    is_active = ?
+                WHERE period_id = ?
+            ");
+
+                    $stmt->execute([
+                        $name,
+                        $startDate,
+                        $endDate,
+                        $isActive,
+                        $periodId
+                    ]);
+
+                    $successMessage = 'Research period updated successfully.';
+                } elseif ($action === 'create') {
+
+                    // One period must always be active.
+                    if (!$isActive) {
+                        $anyActive = (int) $this->db->query("
+                    SELECT COUNT(*)
+                    FROM research_periods
+                    WHERE is_active = 1
+                ")->fetchColumn();
+
+                        if ($anyActive === 0) {
+                            throw new \RuntimeException(
+                                'At least one research period must be active. Tick "Active period" for this one.'
+                            );
+                        }
+                    }
+
+                    // A new period that is made active must not be in the past.
+                    if ($isActive && $endDate < $today) {
+                        throw new \RuntimeException(
+                            'You cannot make a past research period active. The end date must be today or later to activate it.'
+                        );
+                    }
+
+                    // Deactivate other periods if the new period is active.
+                    if ($isActive) {
+                        $this->db->exec("
+                    UPDATE research_periods
+                    SET is_active = 0
+                ");
+                    }
+
+                    $stmt = $this->db->prepare("
+                INSERT INTO research_periods (
+                    name,
+                    start_date,
+                    end_date,
+                    is_active
+                )
+                VALUES (?, ?, ?, ?)
+            ");
+
+                    $stmt->execute([
+                        $name,
+                        $startDate,
+                        $endDate,
+                        $isActive
+                    ]);
+
+                    $successMessage = 'Research period created successfully.';
                 } else {
-                    $stmt = $this->db->prepare("
-                        INSERT INTO research_periods (name, start_date, end_date, is_active) 
-                        VALUES (?, ?, ?, ?)
-                    ");
-                    $stmt->execute([$name, $startDate, $endDate, $isActive]);
-                    \App\Core\Session::setFlash('success', 'Research period created.');
+                    throw new \RuntimeException('Invalid research-period action.');
                 }
 
                 $this->db->commit();
-            } catch (\PDOException $e) {
-                $this->db->rollBack();
-                \App\Core\Session::setFlash('error', 'Failed to save research period. Name might be duplicated.');
+
+                \App\Core\Session::setFlash('success', $successMessage);
+            } catch (\Throwable $e) {
+
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+
+                \App\Core\Session::setFlash(
+                    'error',
+                    $e instanceof \PDOException
+                        ? 'Failed to save research period. The name might already exist.'
+                        : $e->getMessage()
+                );
             }
 
             header('Location: ' . BASE_URL . '/coordinator/research-period');
             exit;
         }
 
-        // --- FETCH DATA FOR THE VIEW ---
-        $stmt = $this->db->query("SELECT * FROM research_periods ORDER BY start_date DESC");
-        $periods = $stmt->fetchAll();
+        // -------------------------------------------------
+        // FETCH DATA FOR THE VIEW
+        // -------------------------------------------------
 
-        // Find the active period
+        $stmt = $this->db->query("
+    SELECT *
+    FROM research_periods
+    ORDER BY start_date DESC
+");
+
+        $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Find the active period.
         $activePeriod = null;
+
         foreach ($periods as $p) {
-            if ($p['is_active']) {
+            if ((int) $p['is_active'] === 1) {
                 $activePeriod = $p;
                 break;
             }
         }
 
-        // Count related items for the active period
+        // Default statistics.
         $stats = [
             'deadlines' => 0,
             'milestones' => 0,
@@ -363,27 +1031,56 @@ class CoordinatorController
         ];
 
         if ($activePeriod) {
-            $periodId = $activePeriod['period_id'];
 
-            $stmt = $this->db->prepare("SELECT COUNT(*) FROM deadlines WHERE period_id = ?");
-            $stmt->execute([$periodId]);
-            $stats['deadlines'] = $stmt->fetchColumn();
+            $activePeriodId = (int) $activePeriod['period_id'];
 
-            $stmt = $this->db->prepare("SELECT COUNT(*) FROM milestones WHERE period_id = ?");
-            $stmt->execute([$periodId]);
-            $stats['milestones'] = $stmt->fetchColumn();
+            $stmt = $this->db->prepare("
+        SELECT COUNT(*)
+        FROM deadlines
+        WHERE period_id = ?
+    ");
 
-            $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE role = 'STUDENT' AND is_eligible = 1");
-            $stmt->execute();
-            $stats['students'] = $stmt->fetchColumn();
+            $stmt->execute([$activePeriodId]);
+            $stats['deadlines'] = (int) $stmt->fetchColumn();
 
-            $stmt = $this->db->prepare("SELECT COUNT(*) FROM projects WHERE period_id = ? AND is_deleted = 0");
-            $stmt->execute([$periodId]);
-            $stats['projects'] = $stmt->fetchColumn();
+            $stmt = $this->db->prepare("
+        SELECT COUNT(*)
+        FROM milestones
+        WHERE period_id = ?
+    ");
+
+            $stmt->execute([$activePeriodId]);
+            $stats['milestones'] = (int) $stmt->fetchColumn();
+
+            // Eligibility in research_period_users
+            $stmt = $this->db->prepare("
+        SELECT COUNT(*)
+        FROM research_period_users
+        WHERE period_id = ?
+          AND role = 'STUDENT'
+          AND is_eligible = 1
+          AND is_active = 1
+    ");
+
+            $stmt->execute([$activePeriodId]);
+            $stats['students'] = (int) $stmt->fetchColumn();
+
+            $stmt = $this->db->prepare("
+        SELECT COUNT(*)
+        FROM projects
+        WHERE period_id = ?
+          AND is_deleted = 0
+    ");
+
+            $stmt->execute([$activePeriodId]);
+            $stats['projects'] = (int) $stmt->fetchColumn();
         }
 
+        $minMonths = self::MIN_PERIOD_MONTHS;
+        $maxMonths = self::MAX_PERIOD_MONTHS;
         require_once __DIR__ . '/../Views/coordinator/research-period.php';
     }
+
 
     public function deadlines()
     {
@@ -399,6 +1096,15 @@ class CoordinatorController
             if ($action === 'toggle_status') {
                 $deadlineId = (int)($_POST['deadline_id'] ?? 0);
                 $newStatus = $_POST['status'] ?? 'DRAFT';
+
+                // FIX: validate status against known values so the schedule
+                // publish logic can't be broken by an arbitrary string.
+                if ($deadlineId <= 0 || !in_array($newStatus, ['DRAFT', 'PUBLISHED'], true)) {
+                    Session::setFlash('error', 'Invalid deadline status update.');
+                    header('Location: ' . BASE_URL . '/coordinator/deadlines');
+                    exit;
+                }
+
                 $stmt = $this->db->prepare("UPDATE deadlines SET status = ? WHERE deadline_id = ?");
                 $stmt->execute([$newStatus, $deadlineId]);
                 Session::setFlash('success', 'Deadline status updated.');
@@ -502,6 +1208,13 @@ class CoordinatorController
                 $guidelineId = (int)($_POST['guideline_id'] ?? 0);
                 $newStatus = $_POST['status'] ?? 'DRAFT';
 
+                // FIX: validate status.
+                if ($guidelineId <= 0 || !in_array($newStatus, ['DRAFT', 'PUBLISHED'], true)) {
+                    \App\Core\Session::setFlash('error', 'Invalid guideline status update.');
+                    header('Location: ' . BASE_URL . '/coordinator/guidelines');
+                    exit;
+                }
+
                 $stmt = $this->db->prepare("UPDATE guidelines SET status = ?, published_at = ? WHERE guideline_id = ?");
                 $publishedAt = ($newStatus === 'PUBLISHED') ? date('Y-m-d H:i:s') : null;
                 $stmt->execute([$newStatus, $publishedAt, $guidelineId]);
@@ -552,9 +1265,33 @@ class CoordinatorController
                     exit;
                 }
 
+                // FIX: verify MIME type, not just the extension.
+                $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                $mime = $finfo->file($_FILES['attachment']['tmp_name']);
+
+                $allowedMime = [
+                    'application/pdf' => 'pdf',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+                    // Some browsers/OSes report DOCX as a generic zip.
+                    'application/zip' => 'docx',
+                    'application/octet-stream' => 'docx',
+                ];
+
+                if (!isset($allowedMime[$mime]) || $allowedMime[$mime] !== $ext) {
+                    \App\Core\Session::setFlash('error', 'The uploaded file does not appear to be a valid PDF or DOCX.');
+                    header('Location: ' . BASE_URL . '/coordinator/guidelines');
+                    exit;
+                }
+
                 $attachmentPath = bin2hex(random_bytes(16)) . '.' . $ext;
                 $attachmentName = $originalName;
-                move_uploaded_file($_FILES['attachment']['tmp_name'], $uploadDir . $attachmentPath);
+
+                // FIX: check move_uploaded_file result.
+                if (!move_uploaded_file($_FILES['attachment']['tmp_name'], $uploadDir . $attachmentPath)) {
+                    \App\Core\Session::setFlash('error', 'Failed to save the uploaded file.');
+                    header('Location: ' . BASE_URL . '/coordinator/guidelines');
+                    exit;
+                }
             }
 
             // Check if coordinator wants to remove the attachment
@@ -570,6 +1307,18 @@ class CoordinatorController
             }
 
             if ($action === 'edit' && $guidelineId > 0) {
+
+                // FIX: delete the previous attachment file when a replacement
+                // is uploaded, so old files don't accumulate.
+                if ($attachmentPath) {
+                    $oldStmt = $this->db->prepare("SELECT attachment_path FROM guidelines WHERE guideline_id = ?");
+                    $oldStmt->execute([$guidelineId]);
+                    $oldPath = $oldStmt->fetchColumn();
+                    if ($oldPath && file_exists(__DIR__ . '/../../storage/uploads/' . $oldPath)) {
+                        unlink(__DIR__ . '/../../storage/uploads/' . $oldPath);
+                    }
+                }
+
                 if ($attachmentPath) {
                     $stmt = $this->db->prepare("
                         UPDATE guidelines 
@@ -827,6 +1576,451 @@ class CoordinatorController
         require_once __DIR__ . '/../Views/coordinator/milestones.php';
     }
 
+
+    /**
+     * Generate, review and publish a research-period schedule.
+     */
+    public function schedule(): void
+    {
+        $periodId = (int) (
+            $_POST['period_id']
+            ?? $_GET['period_id']
+            ?? 0
+        );
+
+        if ($periodId <= 0) {
+            \App\Core\Session::setFlash(
+                'error',
+                'Please select a valid research period.'
+            );
+
+            header('Location: ' . BASE_URL . '/coordinator/research-period');
+            exit;
+        }
+
+        // Handle POST actions.
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+            if (!\App\Core\Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+                \App\Core\Session::setFlash('error', 'Invalid session.');
+
+                header(
+                    'Location: ' . BASE_URL . '/coordinator/schedule?period_id=' . $periodId
+                );
+                exit;
+            }
+
+            $action = $_POST['action'] ?? '';
+
+            try {
+
+                // -------------------------------------------------
+                // ACTION 1: Generate schedule
+                // -------------------------------------------------
+                if ($action === 'generate') {
+
+                    $generator = new \App\Services\ResearchScheduleGenerator(
+                        $this->db
+                    );
+
+                    $result = $generator->generate(
+                        $periodId,
+                        (int) $_SESSION['user_id']
+                    );
+
+                    \App\Core\Session::setFlash(
+                        'success',
+                        'Schedule generated successfully. ' .
+                            $result['deadlines_generated'] . ' deadlines and ' .
+                            $result['milestones_generated'] . ' milestones were created as drafts.'
+                    );
+
+                    // -------------------------------------------------
+                    // ACTION 2: Save draft schedule dates
+                    // -------------------------------------------------
+                } elseif ($action === 'save_dates') {
+
+                    // Load period boundaries.
+                    $periodStmt = $this->db->prepare("
+                    SELECT start_date, end_date
+                    FROM research_periods
+                    WHERE period_id = ?
+                ");
+
+                    $periodStmt->execute([$periodId]);
+                    $period = $periodStmt->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$period) {
+                        throw new \RuntimeException('Research period not found.');
+                    }
+
+                    $startDate = $period['start_date'];
+                    $endDate = $period['end_date'];
+
+                    // Validate a submitted YYYY-MM-DD date.
+                    $validateDate = function ($value) use ($startDate, $endDate): string {
+
+                        $value = trim((string) $value);
+
+                        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+                        $errors = \DateTimeImmutable::getLastErrors();
+
+                        if (
+                            !$date ||
+                            ($errors !== false &&
+                                ($errors['warning_count'] > 0 || $errors['error_count'] > 0)) ||
+                            $date->format('Y-m-d') !== $value
+                        ) {
+                            throw new \RuntimeException('One or more schedule dates are invalid.');
+                        }
+
+                        if ($value < $startDate || $value > $endDate) {
+                            // FIX: was `\ \RuntimeException` (invalid syntax).
+                            throw new \RuntimeException(
+                                'Schedule dates must fall within the research period.'
+                            );
+                        }
+
+                        return $value;
+                    };
+
+                    $deadlineDates = $_POST['deadline_dates'] ?? [];
+                    $milestoneDates = $_POST['milestone_dates'] ?? [];
+
+                    if (!is_array($deadlineDates) || !is_array($milestoneDates)) {
+                        throw new \RuntimeException('Invalid schedule data submitted.');
+                    }
+
+                    $this->db->beginTransaction();
+
+                    // Lock the period while updating its draft schedule.
+                    $lockPeriod = $this->db->prepare("
+                    SELECT period_id
+                    FROM research_periods
+                    WHERE period_id = ?
+                    FOR UPDATE
+                ");
+                    $lockPeriod->execute([$periodId]);
+
+                    if (!$lockPeriod->fetchColumn()) {
+                        throw new \RuntimeException('Research period not found.');
+                    }
+
+                    // Update draft deadlines only.
+                    $deadlineCheck = $this->db->prepare("
+                    SELECT deadline_id
+                    FROM deadlines
+                    WHERE deadline_id = ?
+                      AND period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    $deadlineUpdate = $this->db->prepare("
+                    UPDATE deadlines
+                    SET due_at = ?
+                    WHERE deadline_id = ?
+                      AND period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    foreach ($deadlineDates as $id => $dateValue) {
+
+                        $deadlineId = (int) $id;
+
+                        if ($deadlineId <= 0) {
+                            throw new \RuntimeException('Invalid deadline selected.');
+                        }
+
+                        $deadlineCheck->execute([$deadlineId, $periodId]);
+
+                        if (!$deadlineCheck->fetchColumn()) {
+                            throw new \RuntimeException(
+                                'A deadline could not be updated. It may not belong to this period or may already be published.'
+                            );
+                        }
+
+                        $date = $validateDate($dateValue);
+
+                        $deadlineUpdate->execute([
+                            $date . ' 23:59:00',
+                            $deadlineId,
+                            $periodId
+                        ]);
+                    }
+
+                    // Update draft milestones only.
+                    $milestoneCheck = $this->db->prepare("
+                    SELECT milestone_id
+                    FROM milestones
+                    WHERE milestone_id = ?
+                      AND period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    $milestoneUpdate = $this->db->prepare("
+                    UPDATE milestones
+                    SET due_date = ?
+                    WHERE milestone_id = ?
+                      AND period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    foreach ($milestoneDates as $id => $dateValue) {
+
+                        $milestoneId = (int) $id;
+
+                        if ($milestoneId <= 0) {
+                            throw new \RuntimeException('Invalid milestone selected.');
+                        }
+
+                        $milestoneCheck->execute([$milestoneId, $periodId]);
+
+                        if (!$milestoneCheck->fetchColumn()) {
+                            throw new \RuntimeException(
+                                'A milestone could not be updated. It may not belong to this period or may already be published.'
+                            );
+                        }
+
+                        $date = $validateDate($dateValue);
+
+                        $milestoneUpdate->execute([
+                            $date,
+                            $milestoneId,
+                            $periodId
+                        ]);
+                    }
+
+                    $this->db->commit();
+
+                    \App\Core\Session::setFlash(
+                        'success',
+                        'Draft schedule dates saved successfully.'
+                    );
+
+                    // -------------------------------------------------
+                    // ACTION 3: Publish the complete schedule
+                    // -------------------------------------------------
+                } elseif ($action === 'publish') {
+
+                    $this->db->beginTransaction();
+
+                    // Lock the research period.
+                    $periodLock = $this->db->prepare("
+                    SELECT period_id
+                    FROM research_periods
+                    WHERE period_id = ?
+                    FOR UPDATE
+                ");
+
+                    $periodLock->execute([$periodId]);
+
+                    if (!$periodLock->fetchColumn()) {
+                        throw new \RuntimeException('Research period not found.');
+                    }
+
+                    // Get deadline counts.
+                    $deadlineCounts = $this->db->prepare("
+                    SELECT
+                        COUNT(*) AS total_count,
+                        SUM(status = 'DRAFT') AS draft_count,
+                        SUM(status = 'PUBLISHED') AS published_count
+                    FROM deadlines
+                    WHERE period_id = ?
+                ");
+
+                    $deadlineCounts->execute([$periodId]);
+                    $deadlineStats = $deadlineCounts->fetch(PDO::FETCH_ASSOC);
+
+                    // Get milestone counts.
+                    $milestoneCounts = $this->db->prepare("
+                    SELECT
+                        COUNT(*) AS total_count,
+                        SUM(status = 'DRAFT') AS draft_count,
+                        SUM(status = 'PUBLISHED') AS published_count
+                    FROM milestones
+                    WHERE period_id = ?
+                ");
+
+                    $milestoneCounts->execute([$periodId]);
+                    $milestoneStats = $milestoneCounts->fetch(PDO::FETCH_ASSOC);
+
+                    $deadlineTotal = (int) $deadlineStats['total_count'];
+                    $deadlineDraft = (int) $deadlineStats['draft_count'];
+                    $deadlinePublished = (int) $deadlineStats['published_count'];
+
+                    $milestoneTotal = (int) $milestoneStats['total_count'];
+                    $milestoneDraft = (int) $milestoneStats['draft_count'];
+                    $milestonePublished = (int) $milestoneStats['published_count'];
+
+                    if ($deadlineTotal === 0 || $milestoneTotal === 0) {
+                        throw new \RuntimeException(
+                            'Both deadlines and milestones must exist before publishing the schedule.'
+                        );
+                    }
+
+                    // Already fully published.
+                    if (
+                        $deadlinePublished === $deadlineTotal &&
+                        $milestonePublished === $milestoneTotal
+                    ) {
+                        $this->db->commit();
+
+                        \App\Core\Session::setFlash(
+                            'success',
+                            'This research-period schedule has already been published.'
+                        );
+
+                        header(
+                            'Location: ' . BASE_URL . '/coordinator/schedule?period_id=' . $periodId
+                        );
+                        exit;
+                    }
+
+                    // FIX: only reject if there are statuses other than
+                    // DRAFT/PUBLISHED (i.e. inconsistent data). A mix of
+                    // drafts and published records is safe to publish —
+                    // the UPDATE below only touches DRAFTs.
+                    if (
+                        $deadlineDraft + $deadlinePublished !== $deadlineTotal ||
+                        $milestoneDraft + $milestonePublished !== $milestoneTotal
+                    ) {
+                        throw new \RuntimeException(
+                            'The schedule contains inconsistent statuses. Please review the records before publishing.'
+                        );
+                    }
+
+                    // Publish deadlines.
+                    $publishDeadlines = $this->db->prepare("
+                    UPDATE deadlines
+                    SET status = 'PUBLISHED'
+                    WHERE period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    $publishDeadlines->execute([$periodId]);
+
+                    if ($publishDeadlines->rowCount() !== $deadlineDraft) {
+                        throw new \RuntimeException(
+                            'Not all draft deadlines could be published.'
+                        );
+                    }
+
+                    // Publish milestones.
+                    $publishMilestones = $this->db->prepare("
+                    UPDATE milestones
+                    SET status = 'PUBLISHED'
+                    WHERE period_id = ?
+                      AND status = 'DRAFT'
+                ");
+
+                    $publishMilestones->execute([$periodId]);
+
+                    if ($publishMilestones->rowCount() !== $milestoneDraft) {
+                        throw new \RuntimeException(
+                            'Not all draft milestones could be published.'
+                        );
+                    }
+
+                    $this->db->commit();
+
+                    \App\Core\Session::setFlash(
+                        'success',
+                        'The research-period schedule has been published successfully. Students and supervisors can now view the published items.'
+                    );
+                } else {
+
+                    throw new \RuntimeException('Invalid schedule action.');
+                }
+            } catch (\Throwable $e) {
+
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+
+                \App\Core\Session::setFlash(
+                    'error',
+                    $e->getMessage()
+                );
+            }
+
+            header(
+                'Location: ' . BASE_URL . '/coordinator/schedule?period_id=' . $periodId
+            );
+            exit;
+        }
+
+        // ---------------------------------------------------------
+        // GET: Load the selected research period and its schedule
+        // ---------------------------------------------------------
+
+        $periodStmt = $this->db->prepare("
+        SELECT *
+        FROM research_periods
+        WHERE period_id = ?
+        LIMIT 1
+    ");
+
+        $periodStmt->execute([$periodId]);
+        $period = $periodStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$period) {
+            \App\Core\Session::setFlash(
+                'error',
+                'Research period not found.'
+            );
+
+            header('Location: ' . BASE_URL . '/coordinator/research-period');
+            exit;
+        }
+
+        $deadlineStmt = $this->db->prepare("
+        SELECT *
+        FROM deadlines
+        WHERE period_id = ?
+        ORDER BY due_at ASC, deadline_id ASC
+    ");
+
+        $deadlineStmt->execute([$periodId]);
+        $deadlines = $deadlineStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $milestoneStmt = $this->db->prepare("
+        SELECT *
+        FROM milestones
+        WHERE period_id = ?
+        ORDER BY due_date ASC, milestone_id ASC
+    ");
+
+        $milestoneStmt->execute([$periodId]);
+        $milestones = $milestoneStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $deadlineCount = count($deadlines);
+        $milestoneCount = count($milestones);
+
+        $allPublished = (
+            $deadlineCount > 0 &&
+            $milestoneCount > 0
+        );
+
+        foreach ($deadlines as $deadline) {
+            if ($deadline['status'] !== 'PUBLISHED') {
+                $allPublished = false;
+                break;
+            }
+        }
+
+        if ($allPublished) {
+            foreach ($milestones as $milestone) {
+                if ($milestone['status'] !== 'PUBLISHED') {
+                    $allPublished = false;
+                    break;
+                }
+            }
+        }
+
+        $hasSchedule = ($deadlineCount > 0 || $milestoneCount > 0);
+
+        require_once __DIR__ . '/../Views/coordinator/schedule.php';
+    }
 
 
 
@@ -1114,7 +2308,7 @@ class CoordinatorController
                 g.full_name AS granted_by_name,
 
                 (
-                    SELECT MAX(sv.submitted_at)
+                    SELECT MIN(sv.submitted_at)
                     FROM projects p2
                     INNER JOIN submissions s
                         ON s.project_id = p2.project_id
@@ -1185,7 +2379,7 @@ class CoordinatorController
 
         unset($extension);
 
-        
+
 
         // =========================================================
         // LOAD VIEW

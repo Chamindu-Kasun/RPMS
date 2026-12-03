@@ -46,12 +46,10 @@ if ($uri === '/login') {
     } else {
         $controller->showLogin();
     }
-
 } elseif ($uri === '/logout') {
 
     $controller = new \App\Controllers\AuthController();
     $controller->logout();
-
 } elseif ($uri === '/shared/change-password') {
 
     $controller = new \App\Controllers\SharedController();
@@ -61,44 +59,38 @@ if ($uri === '/login') {
     } else {
         $controller->showChangePassword();
     }
-
 } elseif ($uri === '/student/dashboard') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->dashboard();
-
 } elseif ($uri === '/student/project') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->project();
-
 } elseif ($uri === '/student/deadlines') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->deadlines();
-
 } elseif ($uri === '/student/supervisor') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->inviteForm();
-
 } elseif ($uri === '/student/supervisors-directory') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->supervisorDirectory();
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Student Submission Downloads
 |--------------------------------------------------------------------------
 */
-
 } elseif ($uri === '/student/submissions/download') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->downloadSubmission();
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Student Official Final Submissions
 |--------------------------------------------------------------------------
@@ -108,12 +100,11 @@ if ($uri === '/login') {
     $controller = new \App\Controllers\StudentController();
     $controller->finalSubmissions($matches[1]);
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Student Submissions (Drafts)
 |--------------------------------------------------------------------------
 */
-
 } elseif (preg_match('/^\/student\/reports\/([a-z0-9-]+)$/', $uri, $matches)) {
 
     $controller = new \App\Controllers\StudentController();
@@ -126,33 +117,29 @@ if ($uri === '/login') {
         $controller->submission($slug);
     }
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Student Defences
 |--------------------------------------------------------------------------
 */
-
 } elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
 
     $controller = new \App\Controllers\StudentController();
     $controller->defence($matches[1]);
-
 } elseif ($uri === '/student/meetings') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Supervisor
 |--------------------------------------------------------------------------
 */
-
 } elseif ($uri === '/supervisor/dashboard') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->dashboard();
-
 } elseif ($uri === '/supervisor/invitations') {
 
     $controller = new \App\Controllers\SupervisorController();
@@ -162,89 +149,78 @@ if ($uri === '/login') {
     } else {
         $controller->index();
     }
-
 } elseif ($uri === '/supervisor/profile') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->profile();
-
 } elseif ($uri === '/supervisor/reviews') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviews();
-
 } elseif ($uri === '/supervisor/review-submission') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviewSubmission();
-
 } elseif ($uri === '/supervisor/review-progress') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviewProgress();
-
 } elseif ($uri === '/supervisor/submissions/download') {
 
     $controller = new \App\Controllers\SupervisorController();
     $controller->downloadSubmission();
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | Coordinator
 |--------------------------------------------------------------------------
 */
-
 } elseif ($uri === '/coordinator/dashboard') {
 
     $controller = new \App\Controllers\DashboardController();
     $controller->coordinator();
-
 } elseif ($uri === '/coordinator/projects') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->projects();
-
 } elseif ($uri === '/coordinator/project-detail') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->projectDetail();
-
 } elseif ($uri === '/coordinator/users') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->users();
-
 } elseif ($uri === '/coordinator/research-period') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->researchPeriod();
+} elseif ($uri === '/coordinator/schedule') {
 
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->schedule();
 } elseif ($uri === '/coordinator/deadlines') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->deadlines();
-
 } elseif ($uri === '/coordinator/guidelines') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->guidelines();
-
 } elseif ($uri === '/coordinator/milestones') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->milestones();
-
 } elseif ($uri === '/coordinator/extensions') {
 
     $controller = new \App\Controllers\CoordinatorController();
     $controller->extensions();
 
-/*
+    /*
 |--------------------------------------------------------------------------
 | 404 - Page Not Found
 |--------------------------------------------------------------------------
 */
-
 } else {
 
     http_response_code(404);
