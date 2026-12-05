@@ -8,6 +8,7 @@ use App\Core\Csrf;
 use PDO;
 use PDOException;
 use DateTime;
+use DateTimeImmutable;
 
 class CoordinatorController
 {
@@ -28,36 +29,1117 @@ class CoordinatorController
         $this->db = \App\Core\Database::connection($config['db']);
     }
 
-    public function dashboard()
+
+
+
+
+
+
+
+    public function dashboard(): void
     {
-        // 1. Get all projects
-        $stmt = $this->db->query("
-            SELECT p.*, s.full_name as student_name, sup.full_name as supervisor_name 
-            FROM projects p 
-            JOIN users s ON p.student_id = s.user_id 
-            LEFT JOIN users sup ON p.supervisor_id = sup.user_id 
-            WHERE p.is_deleted = 0
-            ORDER BY p.created_at DESC
-        ");
-        $allProjects = $stmt->fetchAll();
+        // Active academic period
+        $activePeriod = $this->getActiveResearchPeriod();
 
-        // 2. Calculate counters
-        $totalProjects = count($allProjects);
-        $studentsWithoutSupervisor = 0;
-        $pendingInvitations = 0;
-        $pendingReviews = 0;
-        $completedProjects = 0;
+        $periodId = (int) ($activePeriod['period_id'] ?? 0);
 
-        foreach ($allProjects as $p) {
-            // FIX: empty() handles null, "0", and "" from the DB driver.
-            if (empty($p['supervisor_id'])) $studentsWithoutSupervisor++;
-            if ($p['status'] === 'AWAITING_SUPERVISOR') $pendingInvitations++;
-            if ($p['status'] === 'PROPOSAL_SUBMITTED') $pendingReviews++;
-            if ($p['status'] === 'COMPLETED') $completedProjects++;
+        // Default dashboard data
+        $studentOverview = [
+            'eligible_students' => 0,
+            'ineligible_students' => 0,
+            'confirmed_students' => 0,
+            'not_confirmed_students' => 0,
+        ];
+
+        $supervisorAllocations = [];
+
+        $lifecycleStages = [];
+
+        $lifecycleSummary = [
+            'current_stage' => null,
+            'next_deadline' => null,
+            'days_remaining' => null,
+            'overdue_activities' => 0,
+            'today' => date('Y-m-d'),
+            'period_progress' => 0,
+        ];
+
+        $gantt = [
+            'start_date' => null,
+            'end_date' => null,
+            'total_days' => 0,
+            'today_position' => null,
+            'today_visible' => false,
+        ];
+
+        $milestoneCompletion = [];
+
+        // Load data only when an active period exists
+        if ($periodId > 0) {
+
+            $studentOverview = $this->getStudentOverview($periodId);
+
+            $supervisorAllocations = $this->getSupervisorAllocations($periodId);
+
+            $lifecycleData = $this->getLifecycleDashboardData($activePeriod);
+
+            $lifecycleStages = $lifecycleData['stages'];
+            $lifecycleSummary = $lifecycleData['summary'];
+            $gantt = $lifecycleData['gantt'];
+            $milestoneCompletion = $this->getMilestoneCompletion($periodId);
+            $researchStageCompletion = $this->getResearchStageCompletion($periodId);
         }
 
+        // Display dashboard
         require_once __DIR__ . '/../Views/coordinator/dashboard.php';
     }
+
+
+
+    private function getResearchStageCompletion(int $periodId): array
+    {
+        $researchStageCompletion = [];
+
+        if ($periodId <= 0) {
+            return $researchStageCompletion;
+        }
+
+        // 1. Retrieve research stages dynamically.
+        // Only HARD deadlines are considered research stages.
+        $stageStmt = $this->db->prepare("
+        SELECT
+            standard_deadline_id,
+            title,
+            description,
+            display_order,
+            schedule_percent
+        FROM standard_deadlines
+        WHERE deadline_type = 'HARD'
+        ORDER BY display_order ASC
+    ");
+
+        $stageStmt->execute();
+
+        $researchStages = $stageStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        if (empty($researchStages)) {
+            return $researchStageCompletion;
+        }
+
+        // 2. Retrieve participating students and their projects.
+        $stmt = $this->db->prepare("
+        SELECT
+            p.project_id,
+            p.title AS project_title,
+
+            s.user_id AS student_id,
+            s.registration_no,
+            s.full_name AS student_name,
+
+            p.supervisor_id,
+            sup.full_name AS supervisor_name
+
+        FROM projects p
+
+        INNER JOIN users s
+            ON s.user_id = p.student_id
+
+        LEFT JOIN users sup
+            ON sup.user_id = p.supervisor_id
+
+        INNER JOIN research_period_users rpu
+            ON rpu.period_id = p.period_id
+            AND rpu.user_id = p.student_id
+
+        WHERE p.period_id = :period_id
+          AND p.is_deleted = 0
+          AND rpu.role = 'STUDENT'
+          AND rpu.is_active = 1
+          AND rpu.is_eligible = 1
+          AND s.is_active = 1
+
+        ORDER BY s.registration_no ASC
+    ");
+
+        $stmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $participatingProjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // 3. Retrieve project stage-completion records.
+        $completionStmt = $this->db->prepare("
+        SELECT
+            psc.project_id,
+            psc.standard_deadline_id,
+            psc.status,
+            psc.completed_at
+
+        FROM project_stage_completions psc
+
+        INNER JOIN projects p
+            ON p.project_id = psc.project_id
+
+        WHERE p.period_id = :period_id
+          AND p.is_deleted = 0
+    ");
+
+        $completionStmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $completionRecords = $completionStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // 4. Index completion records by project and research stage.
+        $completionMap = [];
+
+        foreach ($completionRecords as $record) {
+            $projectId = (int) $record['project_id'];
+            $stageId = (int) $record['standard_deadline_id'];
+
+            $completionMap[$projectId][$stageId] = $record;
+        }
+
+        // 5. Calculate completion statistics for each research stage.
+        foreach ($researchStages as $stage) {
+
+            $stageId = (int) $stage['standard_deadline_id'];
+
+            $completedCount = 0;
+            $notCompletedCount = 0;
+
+            $outstandingStudents = [];
+            $supervisorCounts = [];
+
+            foreach ($participatingProjects as $project) {
+
+                $projectId = (int) $project['project_id'];
+
+                $completion = $completionMap[$projectId][$stageId] ?? null;
+
+                // If no completion record exists, consider the stage NOT_STARTED.
+                $status = $completion['status'] ?? 'NOT_STARTED';
+
+                if ($status === 'COMPLETED') {
+
+                    $completedCount++;
+
+                } else {
+
+                    $notCompletedCount++;
+
+                    $outstandingStudents[] = [
+                        'project_id' => $projectId,
+                        'registration_no' => $project['registration_no'],
+                        'student_name' => $project['student_name'],
+                        'project_title' => $project['project_title'],
+                        'supervisor_id' => $project['supervisor_id'],
+                        'supervisor_name' => $project['supervisor_name'] ?: 'Not Assigned',
+                        'status' => $status,
+                    ];
+
+                    // Group outstanding students by supervisor.
+                    $supervisorId = $project['supervisor_id'] !== null
+                        ? (int) $project['supervisor_id']
+                        : 0;
+
+                    $supervisorName = $project['supervisor_name']
+                        ?: 'Not Assigned';
+
+                    if (!isset($supervisorCounts[$supervisorId])) {
+                        $supervisorCounts[$supervisorId] = [
+                            'supervisor_id' => $supervisorId,
+                            'supervisor_name' => $supervisorName,
+                            'outstanding_count' => 0,
+                        ];
+                    }
+
+                    $supervisorCounts[$supervisorId]['outstanding_count']++;
+                }
+            }
+
+            // 6. Calculate completion percentage.
+            $participatingCount = count($participatingProjects);
+
+            $completionPercentage = $participatingCount > 0
+                ? round(($completedCount / $participatingCount) * 100, 1)
+                : 0;
+
+            // 7. Sort supervisors by outstanding student count.
+            $supervisorCounts = array_values($supervisorCounts);
+
+            usort(
+                $supervisorCounts,
+                static function ($a, $b) {
+                    return $b['outstanding_count']
+                        <=> $a['outstanding_count'];
+                }
+            );
+
+            // 8. Prepare research stage result.
+            $researchStageCompletion[] = [
+                'standard_deadline_id' => $stageId,
+                'title' => $stage['title'],
+                'description' => $stage['description'],
+                'display_order' => (int) $stage['display_order'],
+                'schedule_percent' => $stage['schedule_percent'] !== null
+                    ? (float) $stage['schedule_percent']
+                    : null,
+
+                'completed_count' => $completedCount,
+                'not_completed_count' => $notCompletedCount,
+                'completion_percentage' => $completionPercentage,
+
+                'outstanding_students' => $outstandingStudents,
+                'supervisor_outstanding' => $supervisorCounts,
+            ];
+        }
+
+        return $researchStageCompletion;
+    }
+
+
+
+
+    /**
+     * Get milestone completion statistics and outstanding students
+     * grouped by milestone and supervisor.
+     */
+    private function getMilestoneCompletion(int $periodId): array
+    {
+        $milestoneCompletion = [];
+
+        // -------------------------------------------------
+        // 1. Get completion totals for published milestones
+        // -------------------------------------------------
+
+        $completionStmt = $this->db->prepare("
+        SELECT
+            m.milestone_id,
+            m.title,
+            m.description,
+            m.due_date,
+            m.evaluator,
+
+            COUNT(DISTINCT p.project_id) AS total_students,
+
+            COUNT(DISTINCT CASE
+                WHEN pm.status = 'COMPLETED'
+                THEN p.project_id
+            END) AS completed_students,
+
+            COUNT(DISTINCT CASE
+                WHEN pm.status = 'IN_PROGRESS'
+                THEN p.project_id
+            END) AS in_progress_students,
+
+            COUNT(DISTINCT CASE
+                WHEN pm.status IS NULL
+                  OR pm.status <> 'COMPLETED'
+                THEN p.project_id
+            END) AS not_completed_students,
+
+            COUNT(DISTINCT CASE
+                WHEN (pm.status IS NULL OR pm.status <> 'COMPLETED')
+                 AND m.due_date < CURDATE()
+                THEN p.project_id
+            END) AS overdue_students
+
+        FROM milestones m
+
+        INNER JOIN projects p
+            ON p.period_id = m.period_id
+           AND p.is_deleted = 0
+
+        INNER JOIN research_period_users rpu
+            ON rpu.user_id = p.student_id
+           AND rpu.period_id = p.period_id
+           AND rpu.role = 'STUDENT'
+           AND rpu.is_active = 1
+           AND rpu.is_eligible = 1
+
+        INNER JOIN users s
+            ON s.user_id = p.student_id
+           AND s.is_active = 1
+
+        LEFT JOIN project_milestones pm
+            ON pm.project_id = p.project_id
+           AND pm.milestone_id = m.milestone_id
+
+        WHERE m.period_id = :period_id
+          AND m.status = 'PUBLISHED'
+
+        GROUP BY
+            m.milestone_id,
+            m.title,
+            m.description,
+            m.due_date,
+            m.evaluator
+
+        ORDER BY m.due_date ASC, m.title ASC
+    ");
+
+        $completionStmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $completionRows = $completionStmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+        // -------------------------------------------------
+        // 2. Prepare milestone completion data
+        // -------------------------------------------------
+
+        foreach ($completionRows as $row) {
+
+            $milestoneId = (int) $row['milestone_id'];
+
+            $total = (int) $row['total_students'];
+            $completed = (int) $row['completed_students'];
+
+            $percentage = $total > 0
+                ? round(($completed / $total) * 100, 1)
+                : 0;
+
+            $milestoneCompletion[$milestoneId] = [
+                'milestone_id' => $milestoneId,
+                'title' => $row['title'],
+                'description' => $row['description'],
+                'due_date' => $row['due_date'],
+                'evaluator' => $row['evaluator'],
+
+                'total_students' => $total,
+                'completed_students' => $completed,
+                'not_completed_students' => (int) $row['not_completed_students'],
+                'in_progress_students' => (int) $row['in_progress_students'],
+                'overdue_students' => (int) $row['overdue_students'],
+
+                'completion_percentage' => $percentage,
+
+                'outstanding_students' => [],
+                'supervisor_summary' => []
+            ];
+        }
+
+
+        // No published milestones: nothing further to retrieve.
+        if (empty($milestoneCompletion)) {
+            return [];
+        }
+
+
+        // -------------------------------------------------
+        // 3. Get students who have not completed milestones
+        // -------------------------------------------------
+
+        $outstandingStmt = $this->db->prepare("
+        SELECT
+            m.milestone_id,
+            m.title AS milestone_title,
+            m.due_date,
+
+            p.project_id,
+            p.title AS project_title,
+
+            s.user_id AS student_id,
+            s.full_name AS student_name,
+            s.registration_no,
+
+            sup.user_id AS supervisor_id,
+            sup.full_name AS supervisor_name,
+
+            COALESCE(pm.status, 'NOT_STARTED') AS milestone_status
+
+        FROM milestones m
+
+        INNER JOIN projects p
+            ON p.period_id = m.period_id
+           AND p.is_deleted = 0
+
+        INNER JOIN research_period_users rpu
+            ON rpu.user_id = p.student_id
+           AND rpu.period_id = p.period_id
+           AND rpu.role = 'STUDENT'
+           AND rpu.is_active = 1
+           AND rpu.is_eligible = 1
+
+        INNER JOIN users s
+            ON s.user_id = p.student_id
+           AND s.is_active = 1
+
+        LEFT JOIN users sup
+            ON sup.user_id = p.supervisor_id
+
+        LEFT JOIN project_milestones pm
+            ON pm.project_id = p.project_id
+           AND pm.milestone_id = m.milestone_id
+
+        WHERE m.period_id = :period_id
+          AND m.status = 'PUBLISHED'
+          AND (
+              pm.status IS NULL
+              OR pm.status <> 'COMPLETED'
+          )
+
+        ORDER BY
+            m.due_date ASC,
+            sup.full_name ASC,
+            s.full_name ASC
+    ");
+
+        $outstandingStmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $outstandingRows = $outstandingStmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+        // -------------------------------------------------
+        // 4. Group outstanding students by milestone
+        //    and supervisor
+        // -------------------------------------------------
+
+        foreach ($outstandingRows as $row) {
+
+            $milestoneId = (int) $row['milestone_id'];
+
+            if (!isset($milestoneCompletion[$milestoneId])) {
+                continue;
+            }
+
+            $supervisorId = $row['supervisor_id'] !== null
+                ? (int) $row['supervisor_id']
+                : 0;
+
+            $supervisorName = $row['supervisor_name']
+                ?: 'Not Assigned';
+
+            // Student details
+            $milestoneCompletion[$milestoneId]['outstanding_students'][] = [
+                'student_id' => (int) $row['student_id'],
+                'student_name' => $row['student_name'],
+                'registration_no' => $row['registration_no'],
+                'project_title' => $row['project_title'],
+                'supervisor_id' => $supervisorId,
+                'supervisor_name' => $supervisorName,
+                'status' => $row['milestone_status'],
+                'due_date' => $row['due_date']
+            ];
+
+            // Initialise supervisor summary
+            if (
+                !isset(
+                $milestoneCompletion[$milestoneId]['supervisor_summary'][$supervisorId]
+            )
+            ) {
+                $milestoneCompletion[$milestoneId]['supervisor_summary'][$supervisorId] = [
+                    'supervisor_id' => $supervisorId,
+                    'supervisor_name' => $supervisorName,
+                    'not_completed_count' => 0
+                ];
+            }
+
+            // Increment outstanding student count
+            $milestoneCompletion[$milestoneId]
+            ['supervisor_summary'][$supervisorId]
+            ['not_completed_count']++;
+        }
+
+
+        // -------------------------------------------------
+        // 5. Sort supervisor summaries by outstanding count
+        // -------------------------------------------------
+
+        foreach ($milestoneCompletion as &$milestone) {
+
+            $milestone['supervisor_summary'] = array_values(
+                $milestone['supervisor_summary']
+            );
+
+            usort(
+                $milestone['supervisor_summary'],
+                static function ($a, $b) {
+                    return $b['not_completed_count']
+                        <=> $a['not_completed_count'];
+                }
+            );
+        }
+
+        unset($milestone);
+
+        return $milestoneCompletion;
+    }
+
+
+
+    private function getActiveResearchPeriod(): ?array
+    {
+        $stmt = $this->db->query("
+        SELECT
+            period_id,
+            name,
+            start_date,
+            end_date
+        FROM research_periods
+        WHERE is_active = 1
+        LIMIT 1
+    ");
+
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+
+    private function getStudentOverview(int $periodId): array
+    {
+        $stmt = $this->db->prepare("
+        SELECT
+            COUNT(DISTINCT CASE
+                WHEN rpu.is_eligible = 1
+                THEN rpu.user_id
+            END) AS eligible_students,
+
+            COUNT(DISTINCT CASE
+                WHEN rpu.is_eligible = 0
+                THEN rpu.user_id
+            END) AS ineligible_students,
+
+            COUNT(DISTINCT CASE
+                WHEN rpu.is_eligible = 1
+                 AND p.supervisor_id IS NOT NULL
+                 AND p.status IN (
+                    'SUPERVISOR_ASSIGNED',
+                    'PROPOSAL_SUBMITTED',
+                    'REVISION_REQUIRED',
+                    'IN_PROGRESS',
+                    'FINAL_SUBMITTED',
+                    'COMPLETED'
+                 )
+                THEN rpu.user_id
+            END) AS confirmed_students
+
+        FROM research_period_users rpu
+
+        INNER JOIN users u
+            ON u.user_id = rpu.user_id
+
+        LEFT JOIN projects p
+            ON p.student_id = rpu.user_id
+           AND p.period_id = rpu.period_id
+           AND p.is_deleted = 0
+
+        WHERE rpu.period_id = :period_id
+          AND rpu.role = 'STUDENT'
+          AND rpu.is_active = 1
+          AND u.is_active = 1
+    ");
+
+        $stmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $result = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $eligible = (int) ($result['eligible_students'] ?? 0);
+        $confirmed = (int) ($result['confirmed_students'] ?? 0);
+
+        return [
+            'eligible_students' => $eligible,
+            'ineligible_students' => (int) ($result['ineligible_students'] ?? 0),
+            'confirmed_students' => $confirmed,
+            'not_confirmed_students' => max(0, $eligible - $confirmed),
+        ];
+    }
+
+
+    private function getSupervisorAllocations(int $periodId): array
+    {
+        $stmt = $this->db->prepare("
+        SELECT
+            sup.user_id AS supervisor_id,
+            sup.full_name AS supervisor_name,
+
+            COALESCE(spp.max_slots, 0) AS max_slots,
+
+            p.project_id,
+            p.title AS project_title,
+            p.status AS project_status,
+
+            s.user_id AS student_id,
+            s.full_name AS student_name,
+            s.registration_no
+
+        FROM research_period_users rpu
+
+        INNER JOIN users sup
+            ON sup.user_id = rpu.user_id
+
+        LEFT JOIN supervisor_period_profiles spp
+            ON spp.period_id = rpu.period_id
+           AND spp.user_id = rpu.user_id
+
+        LEFT JOIN projects p
+            ON p.supervisor_id = sup.user_id
+           AND p.period_id = rpu.period_id
+           AND p.is_deleted = 0
+
+        LEFT JOIN users s
+            ON s.user_id = p.student_id
+
+        WHERE rpu.period_id = :period_id
+          AND rpu.role = 'SUPERVISOR'
+          AND rpu.is_active = 1
+          AND sup.is_active = 1
+
+        ORDER BY sup.full_name ASC, s.full_name ASC
+    ");
+
+        $stmt->execute([
+            'period_id' => $periodId
+        ]);
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $supervisors = [];
+
+        foreach ($rows as $row) {
+
+            $supervisorId = (int) $row['supervisor_id'];
+
+            if (!isset($supervisors[$supervisorId])) {
+
+                $supervisors[$supervisorId] = [
+                    'supervisor_id' => $supervisorId,
+                    'supervisor_name' => $row['supervisor_name'],
+                    'max_slots' => (int) $row['max_slots'],
+                    'allocated_count' => 0,
+                    'students' => [],
+                ];
+            }
+
+            if ($row['project_id'] !== null) {
+
+                $supervisors[$supervisorId]['students'][] = [
+                    'project_id' => (int) $row['project_id'],
+                    'student_id' => (int) $row['student_id'],
+                    'student_name' => $row['student_name'],
+                    'registration_no' => $row['registration_no'],
+                    'project_title' => $row['project_title'],
+                    'project_status' => $row['project_status'],
+                ];
+
+                $supervisors[$supervisorId]['allocated_count']++;
+            }
+        }
+
+        return array_values($supervisors);
+    }
+
+
+
+   
+/**
+ * Retrieve research stage definitions.
+ */
+private function getLifecycleDefinitions(): array
+{
+    $stmt = $this->db->prepare("
+        SELECT
+            standard_deadline_id,
+            title,
+            description,
+            display_order,
+            schedule_percent
+        FROM standard_deadlines
+        WHERE deadline_type = 'HARD'
+        ORDER BY display_order ASC
+    ");
+
+    $stmt->execute();
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+
+/**
+ * Retrieve published deadlines and milestones for a research period.
+ *
+ */
+private function getPublishedScheduleItems(int $periodId): array
+{
+    $stmt = $this->db->prepare("
+        SELECT
+            deadline_id AS schedule_id,
+            standard_deadline_id,
+            title,
+            description,
+            DATE(due_at) AS due_date,
+            'DEADLINE' AS source_type
+        FROM deadlines
+        WHERE period_id = ?
+          AND status = 'PUBLISHED'
+
+        UNION ALL
+
+        SELECT
+            milestone_id AS schedule_id,
+            NULL AS standard_deadline_id,
+            title,
+            description,
+            due_date,
+            'MILESTONE' AS source_type
+        FROM milestones
+        WHERE period_id = ?
+          AND status = 'PUBLISHED'
+    ");
+
+    $stmt->execute([
+        $periodId,
+        $periodId
+    ]);
+
+    $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Sort all published activities by due date.
+    usort($items, static function ($a, $b) {
+        return strcmp($a['due_date'], $b['due_date']);
+    });
+
+    return $items;
+}
+
+
+/**
+ * Prepare lifecycle dashboard data for the active research period.
+ *
+ * Includes:
+ * - Academic period progress
+ * - Gantt chart configuration
+ * - Research stage schedule
+ * - Next published activity
+ * - Overdue published activities
+ * - Current programme stage
+ */
+private function getLifecycleDashboardData(array $activePeriod): array
+{
+    $today = new \DateTimeImmutable('today');
+
+    $periodStart = new \DateTimeImmutable(
+        $activePeriod['start_date']
+    );
+
+    $periodEnd = new \DateTimeImmutable(
+        $activePeriod['end_date']
+    );
+
+    // Calculate total academic period duration.
+    $totalDays = max(
+        1,
+        (int) $periodStart->diff($periodEnd)->days + 1
+    );
+
+    $denominator = max(1, $totalDays - 1);
+
+    // Keep today's date within the academic period.
+    if ($today < $periodStart) {
+        $boundedToday = $periodStart;
+    } elseif ($today > $periodEnd) {
+        $boundedToday = $periodEnd;
+    } else {
+        $boundedToday = $today;
+    }
+
+    // Calculate elapsed academic period days.
+    $elapsedDays = (int) $periodStart
+        ->diff($boundedToday)
+        ->days;
+
+    // Calculate academic period progress percentage.
+    $periodProgress = (int) round(
+        ($elapsedDays / $denominator) * 100
+    );
+
+    // Gantt chart configuration.
+    $gantt = [
+        'start_date' => $periodStart->format('Y-m-d'),
+        'end_date' => $periodEnd->format('Y-m-d'),
+        'total_days' => $totalDays,
+
+        'today_position' => round(
+            ($elapsedDays / $denominator) * 100,
+            2
+        ),
+
+        'today_visible' => (
+            $today >= $periodStart &&
+            $today <= $periodEnd
+        ),
+    ];
+
+    // Retrieve published deadlines and milestones.
+    $scheduleItems = $this->getPublishedScheduleItems(
+        (int) $activePeriod['period_id']
+    );
+
+    // Retrieve research stages dynamically.
+    $definitions = $this->getLifecycleDefinitions();
+
+    // Build research lifecycle stages.
+    $stages = $this->buildLifecycleStages(
+        $definitions,
+        $scheduleItems,
+        $periodStart,
+        $today,
+        $denominator
+    );
+
+    // Find the next published activity.
+    $nextDeadline = null;
+    $daysRemaining = null;
+
+    foreach ($scheduleItems as $item) {
+
+        $eventDate = new \DateTimeImmutable(
+            $item['due_date']
+        );
+
+        if ($eventDate >= $today) {
+
+            $nextDeadline = [
+                'title' => $item['title'],
+                'due_date' => $eventDate->format('Y-m-d'),
+                'source_type' => $item['source_type'],
+            ];
+
+            $daysRemaining = (int) $today
+                ->diff($eventDate)
+                ->days;
+
+            break;
+        }
+    }
+
+    // Count overdue published activities.
+    $overdueActivities = 0;
+
+    foreach ($scheduleItems as $item) {
+
+        $eventDate = new \DateTimeImmutable(
+            $item['due_date']
+        );
+
+        if ($eventDate < $today) {
+            $overdueActivities++;
+        }
+    }
+
+    // Identify the current programme stage.
+    $currentStage = null;
+
+    foreach ($stages as $stage) {
+
+        if ($stage['status'] === 'CURRENT') {
+
+            $currentStage = $stage['title'];
+
+            break;
+        }
+    }
+
+    // Prepare dashboard summary.
+    $summary = [
+        'current_stage' => $currentStage,
+        'next_deadline' => $nextDeadline,
+        'days_remaining' => $daysRemaining,
+        'overdue_activities' => $overdueActivities,
+        'today' => $today->format('Y-m-d'),
+        'period_progress' => $periodProgress,
+    ];
+
+    return [
+        'stages' => $stages,
+        'summary' => $summary,
+        'gantt' => $gantt,
+    ];
+}
+
+
+/**
+ * Build research lifecycle stages.
+ *
+ * Each stage is matched with its published deadline using
+ * standard_deadline_id.
+ *
+ */
+private function buildLifecycleStages(
+    array $definitions,
+    array $scheduleItems,
+    \DateTimeImmutable $periodStart,
+    \DateTimeImmutable $today,
+    int $denominator
+): array {
+
+    $stages = [];
+
+    foreach ($definitions as $definition) {
+
+        $standardDeadlineId = (int) $definition['standard_deadline_id'];
+
+        $events = [];
+
+        // Match published deadlines to the current research stage.
+        foreach ($scheduleItems as $item) {
+
+            if (
+                $item['source_type'] === 'DEADLINE' &&
+                $item['standard_deadline_id'] !== null &&
+                (int) $item['standard_deadline_id'] === $standardDeadlineId
+            ) {
+                $events[] = $item;
+            }
+        }
+
+        // Default stage values.
+        $startDate = null;
+        $endDate = null;
+
+        $startPosition = null;
+        $endPosition = null;
+
+        $status = 'UNSCHEDULED';
+        $statusLabel = 'Schedule Not Published';
+
+        if (!empty($events)) {
+
+            // Events are sorted by due date.
+            $startDate = new \DateTimeImmutable(
+                $events[0]['due_date']
+            );
+
+            $lastEvent = end($events);
+
+            $endDate = new \DateTimeImmutable(
+                $lastEvent['due_date']
+            );
+
+            // Calculate Gantt chart positions.
+            $startPosition = $this->getGanttPosition(
+                $periodStart,
+                $startDate,
+                $denominator
+            );
+
+            $endPosition = $this->getGanttPosition(
+                $periodStart,
+                $endDate,
+                $denominator
+            );
+
+            // Determine programme schedule status.
+            if ($today > $endDate) {
+
+                $status = 'PASSED';
+                $statusLabel = 'Deadline Passed';
+
+            } elseif ($today < $startDate) {
+
+                $status = 'UPCOMING';
+                $statusLabel = 'Future Scheduled Activity';
+
+            } else {
+
+                $status = 'CURRENT';
+                $statusLabel = 'Current Programme Stage';
+            }
+        }
+
+        // Calculate individual activity positions and statuses.
+        foreach ($events as &$event) {
+
+            $eventDate = new \DateTimeImmutable(
+                $event['due_date']
+            );
+
+            $event['position'] = $this->getGanttPosition(
+                $periodStart,
+                $eventDate,
+                $denominator
+            );
+
+            if ($eventDate < $today) {
+
+                $event['status'] = 'PASSED';
+
+            } elseif ($eventDate > $today) {
+
+                $event['status'] = 'UPCOMING';
+
+            } else {
+
+                $event['status'] = 'CURRENT';
+            }
+        }
+
+        unset($event);
+
+        // Prepare stage information.
+        $stages[] = [
+            'standard_deadline_id' => $standardDeadlineId,
+
+            'title' => $definition['title'],
+            'description' => $definition['description'],
+
+            'display_order' => (int) $definition['display_order'],
+
+            'schedule_percent' => $definition['schedule_percent'] !== null
+                ? (float) $definition['schedule_percent']
+                : null,
+
+            'start_date' => $startDate?->format('Y-m-d'),
+            'end_date' => $endDate?->format('Y-m-d'),
+
+            'start_position' => $startPosition,
+            'end_position' => $endPosition,
+
+            'status' => $status,
+            'status_label' => $statusLabel,
+
+            'events' => $events,
+        ];
+    }
+
+    return $stages;
+}
+
+
+/**
+ * Calculate the horizontal position of a date on the Gantt chart.
+ */
+private function getGanttPosition(
+    \DateTimeImmutable $periodStart,
+    \DateTimeImmutable $date,
+    int $denominator
+): float {
+
+    $offset = (int) $periodStart
+        ->diff($date)
+        ->format('%r%a');
+
+    $position = ($offset / $denominator) * 100;
+
+    return round(
+        min(100, max(0, $position)),
+        2
+    );
+}
+
+
+
+
+
+
+
+
+
 
     public function projects()
     {
@@ -110,7 +1192,7 @@ class CoordinatorController
 
     public function projectDetail()
     {
-        $projectId = (int)($_GET['id'] ?? 0);
+        $projectId = (int) ($_GET['id'] ?? 0);
 
         if (!$projectId) {
             header('Location: ' . BASE_URL . '/coordinator/projects');
@@ -619,8 +1701,8 @@ class CoordinatorController
                     Session::setFlash(
                         'success',
                         $role === 'COORDINATOR'
-                            ? 'Coordinator account created successfully.'
-                            : 'User account and ' . $activePeriod['name'] . ' assignment created successfully.'
+                        ? 'Coordinator account created successfully.'
+                        : 'User account and ' . $activePeriod['name'] . ' assignment created successfully.'
                     );
 
                     header('Location: ' . $redirectUrl);
@@ -991,8 +2073,8 @@ class CoordinatorController
                 \App\Core\Session::setFlash(
                     'error',
                     $e instanceof \PDOException
-                        ? 'Failed to save research period. The name might already exist.'
-                        : $e->getMessage()
+                    ? 'Failed to save research period. The name might already exist.'
+                    : $e->getMessage()
                 );
             }
 
@@ -1094,7 +2176,7 @@ class CoordinatorController
             $action = $_POST['action'] ?? 'create';
 
             if ($action === 'toggle_status') {
-                $deadlineId = (int)($_POST['deadline_id'] ?? 0);
+                $deadlineId = (int) ($_POST['deadline_id'] ?? 0);
                 $newStatus = $_POST['status'] ?? 'DRAFT';
 
                 // FIX: validate status against known values so the schedule
@@ -1112,7 +2194,7 @@ class CoordinatorController
                 exit;
             }
 
-            $deadlineId = (int)($_POST['deadline_id'] ?? 0);
+            $deadlineId = (int) ($_POST['deadline_id'] ?? 0);
             $title = trim($_POST['title'] ?? '');
             $dueDate = $_POST['due_date'] ?? '';
             $dueTime = $_POST['due_time'] ?? '23:59';
@@ -1205,7 +2287,7 @@ class CoordinatorController
             // TOGGLE PUBLISH STATUS
             // ============================================
             if ($action === 'toggle_status') {
-                $guidelineId = (int)($_POST['guideline_id'] ?? 0);
+                $guidelineId = (int) ($_POST['guideline_id'] ?? 0);
                 $newStatus = $_POST['status'] ?? 'DRAFT';
 
                 // FIX: validate status.
@@ -1227,7 +2309,7 @@ class CoordinatorController
             // ============================================
             // CREATE OR EDIT
             // ============================================
-            $guidelineId = (int)($_POST['guideline_id'] ?? 0);
+            $guidelineId = (int) ($_POST['guideline_id'] ?? 0);
             $title = trim($_POST['title'] ?? '');
             $content = trim($_POST['content'] ?? '');
             $status = $_POST['status'] ?? 'DRAFT';
@@ -1247,7 +2329,8 @@ class CoordinatorController
 
             if (isset($_FILES['attachment']) && $_FILES['attachment']['error'] === UPLOAD_ERR_OK) {
                 $uploadDir = __DIR__ . '/../../storage/uploads/';
-                if (!is_dir($uploadDir)) mkdir($uploadDir, 0777, true);
+                if (!is_dir($uploadDir))
+                    mkdir($uploadDir, 0777, true);
 
                 $originalName = $_FILES['attachment']['name'];
                 $size = $_FILES['attachment']['size'];
@@ -1378,7 +2461,7 @@ class CoordinatorController
             }
 
             $action = $_POST['action'] ?? 'create';
-            $milestoneId = (int)($_POST['milestone_id'] ?? 0);
+            $milestoneId = (int) ($_POST['milestone_id'] ?? 0);
             $title = trim($_POST['title'] ?? '');
             $dueDate = $_POST['due_date'] ?? '';
             $description = trim($_POST['description'] ?? '');
@@ -1631,8 +2714,8 @@ class CoordinatorController
                     \App\Core\Session::setFlash(
                         'success',
                         'Schedule generated successfully. ' .
-                            $result['deadlines_generated'] . ' deadlines and ' .
-                            $result['milestones_generated'] . ' milestones were created as drafts.'
+                        $result['deadlines_generated'] . ' deadlines and ' .
+                        $result['milestones_generated'] . ' milestones were created as drafts.'
                     );
 
                     // -------------------------------------------------
@@ -2038,12 +3121,12 @@ class CoordinatorController
                 exit;
             }
 
-            $studentId = (int)($_POST['student_id'] ?? 0);
-            $deadlineId = (int)($_POST['deadline_id'] ?? 0);
+            $studentId = (int) ($_POST['student_id'] ?? 0);
+            $deadlineId = (int) ($_POST['deadline_id'] ?? 0);
             $extendedDate = trim($_POST['extended_due_date'] ?? '');
             $extendedTime = trim($_POST['extended_due_time'] ?? '23:59');
             $reason = trim($_POST['reason'] ?? '');
-            $grantedBy = (int)($_SESSION['user_id'] ?? 0);
+            $grantedBy = (int) ($_SESSION['user_id'] ?? 0);
 
             // -----------------------------------------------------
             // Validate required fields
@@ -2091,7 +3174,7 @@ class CoordinatorController
             LIMIT 1
         ");
 
-            $periodId = (int)$periodStmt->fetchColumn();
+            $periodId = (int) $periodStmt->fetchColumn();
 
             if ($periodId <= 0) {
                 Session::setFlash('error', 'No active research period found.');
@@ -2230,7 +3313,7 @@ class CoordinatorController
     ");
 
         $activePeriod = $periodStmt->fetch(PDO::FETCH_ASSOC);
-        $periodId = (int)($activePeriod['period_id'] ?? 0);
+        $periodId = (int) ($activePeriod['period_id'] ?? 0);
 
         // =========================================================
         // LOAD STUDENTS WITH ACTIVE PROJECTS
@@ -2373,7 +3456,7 @@ class CoordinatorController
 
             if ($extension['outcome'] === 'OPEN') {
                 $difference = $now->diff($extendedDue);
-                $extension['days_remaining'] = (int)$difference->format('%a');
+                $extension['days_remaining'] = (int) $difference->format('%a');
             }
         }
 

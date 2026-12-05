@@ -177,8 +177,8 @@ if ($uri === '/login') {
 */
 } elseif ($uri === '/coordinator/dashboard') {
 
-    $controller = new \App\Controllers\DashboardController();
-    $controller->coordinator();
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->dashboard();
 } elseif ($uri === '/coordinator/projects') {
 
     $controller = new \App\Controllers\CoordinatorController();
