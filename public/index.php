@@ -1,4 +1,3 @@
-
 <?php
 
 // Define the base path
@@ -176,45 +175,35 @@ if ($uri === '/login') {
 |--------------------------------------------------------------------------
 */
 } elseif ($uri === '/coordinator/dashboard') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->dashboard();
 } elseif ($uri === '/coordinator/projects') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->projects();
 } elseif ($uri === '/coordinator/project-detail') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->projectDetail();
 } elseif ($uri === '/coordinator/users') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->users();
 } elseif ($uri === '/coordinator/research-period') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->researchPeriod();
 } elseif ($uri === '/coordinator/schedule') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->schedule();
 } elseif ($uri === '/coordinator/deadlines') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->deadlines();
 } elseif ($uri === '/coordinator/guidelines') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->guidelines();
-} elseif ($uri === '/coordinator/milestones') {
-
-    $controller = new \App\Controllers\CoordinatorController();
-    $controller->milestones();
 } elseif ($uri === '/coordinator/extensions') {
-
     $controller = new \App\Controllers\CoordinatorController();
     $controller->extensions();
+} elseif ($uri === '/coordinator/dashboard-past') {
+    $controller = new \App\Controllers\CoordinatorController();
+    $controller->dashboardPast();
 
     /*
 |--------------------------------------------------------------------------

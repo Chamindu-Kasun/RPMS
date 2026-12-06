@@ -126,8 +126,6 @@ foreach (($periods ?? []) as $p) {
             <dl class="dl-grid small">
                 <dt>Deadlines</dt>
                 <dd><a href="<?= BASE_URL ?>/coordinator/deadlines"><?= (int) $stats['deadlines'] ?></a></dd>
-                <dt>Milestones</dt>
-                <dd><a href="<?= BASE_URL ?>/coordinator/milestones"><?= (int) $stats['milestones'] ?></a></dd>
                 <dt>Eligible students</dt>
                 <dd><a href="<?= BASE_URL ?>/coordinator/users"><?= (int) $stats['students'] ?></a></dd>
                 <dt>Projects</dt>
@@ -177,10 +175,17 @@ foreach (($periods ?? []) as $p) {
                                     Edit
                                 </a>
 
-                                <a class="btn btn--primary btn--sm"
-                                    href="<?= BASE_URL ?>/coordinator/schedule?period_id=<?= (int) $p['period_id'] ?>">
-                                    Generate / Review Schedule
-                                </a>
+                                <?php
+                                $isPastPeriod = $p['end_date'] < date('Y-m-d');
+                                ?>
+
+                                <?php if ($isPastPeriod): ?>
+
+                                    <a class="btn btn--primary btn--sm"
+                                        href="<?= BASE_URL ?>/coordinator/dashboard-past?period_id=<?= (int) $p['period_id'] ?>">
+                                        View Dashboard
+                                    </a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

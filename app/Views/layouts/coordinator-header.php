@@ -134,15 +134,6 @@
 
             <li>
               <a
-                href="<?= BASE_URL ?>/coordinator/milestones"
-                <?= ($activePage ?? '') === 'milestones' ? 'aria-current="page"' : '' ?>"
-              >
-                Milestones
-              </a>
-            </li>
-
-            <li>
-              <a
                 href="<?= BASE_URL ?>/coordinator/extensions"
                 <?= ($activePage ?? '') === 'extensions' ? 'aria-current="page"' : '' ?>
               >
