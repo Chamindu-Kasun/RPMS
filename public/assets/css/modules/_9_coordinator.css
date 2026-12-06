@@ -1,0 +1,942 @@
+
+/* ==========================================
+   SUPERVISOR ALLOCATION OVERVIEW
+========================================== */
+
+.supervisor-allocation-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.8fr);
+    gap: 20px;
+    align-items: stretch;
+}
+
+.supervisor-list-card,
+.allocated-students-card {
+    min-width: 0;
+    padding: 22px;
+    background: #fff;
+    border: 1px solid #dedbd5;
+    border-radius: 10px;
+}
+
+.supervisor-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.supervisor-list__item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px;
+    border: 1px solid #e4e1dc;
+    border-radius: 8px;
+    background: #fff;
+    color: #30343a;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.supervisor-list__item:hover {
+    background: #f7f8fa;
+    border-color: #9baec2;
+}
+
+.supervisor-list__item.is-active {
+    background: #f0f4f8;
+    border-color: #244f7d;
+}
+
+.supervisor-list__details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.supervisor-list__details strong {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.supervisor-list__details small {
+    color: #777;
+    font-size: 12px;
+}
+
+.supervisor-list__arrow {
+    font-size: 20px;
+    color: #777;
+}
+
+.supervisor-students-panel[hidden] {
+    display: none;
+}
+
+.allocated-students-card .table-wrap {
+    overflow-x: auto;
+}
+
+.allocated-students-card .table {
+    width: 100%;
+    min-width: 520px;
+}
+
+.supervisor-students-panel .card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+@media (max-width: 900px) {
+    .supervisor-allocation-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+/*
+ * Coordinator dashboard styles.
+ * Include this stylesheet after the main style.css.
+ */
+
+/* Supervisor allocation */
+.supervisor-allocation-layout {
+    display: grid;
+    grid-template-columns: minmax(260px, .85fr) minmax(0, 2fr);
+    gap: 20px;
+    align-items: start;
+}
+.supervisor-list-card,
+.allocated-students-card { min-width: 0; }
+.supervisor-list { display: flex; flex-direction: column; gap: 8px; }
+.supervisor-list__item {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; padding: 13px 14px; border: 1px solid #e5e7eb;
+    border-radius: 8px; background: #fff; color: inherit; text-align: left;
+    cursor: pointer; transition: background .15s ease, border-color .15s ease;
+}
+.supervisor-list__item:hover,
+.supervisor-list__item.is-active { background: #f8fafc; border-color: #64748b; }
+.supervisor-list__details { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.supervisor-list__details strong { overflow-wrap: anywhere; }
+.supervisor-list__details small { color: #64748b; font-size: 12px; }
+.supervisor-list__arrow { flex: 0 0 auto; color: #64748b; font-size: 24px; line-height: 1; }
+.supervisor-students-panel[hidden] { display: none !important; }
+
+/* Lifecycle summary */
+.rpms-lifecycle { width: 100%; }
+.rpms-lifecycle__summary {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 15px; margin-bottom: 20px;
+}
+.rpms-summary-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 9px;
+    min-width: 0; min-height: 112px; padding: 18px;
+    border: 1px solid #e5e7eb; border-radius: 10px; background: #fff;
+}
+.rpms-summary-card__label { color: #64748b; font-size: 12px; font-weight: 600; }
+.rpms-summary-card__value {
+    color: #111827; font-size: 24px; line-height: 1.35; overflow-wrap: anywhere;
+}
+.rpms-summary-card__value--text { font-size: 15px; }
+.rpms-summary-card small { color: #64748b; font-size: 12px; }
+
+/* Academic period progress */
+.rpms-period-progress {
+    padding: 19px; margin-bottom: 20px;
+    border: 1px solid #e5e7eb; border-radius: 10px; background: #fff;
+}
+.rpms-period-progress__header,
+.rpms-period-progress__dates {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.rpms-period-progress__header { margin-bottom: 12px; color: #334155; font-size: 13px; }
+.rpms-period-progress__track {
+    height: 9px; overflow: hidden; border-radius: 20px; background: #e2e8f0;
+}
+.rpms-period-progress__track span {
+    display: block; height: 100%; border-radius: inherit; background: #334155;
+}
+.rpms-period-progress__dates { margin-top: 9px; color: #64748b; font-size: 11px; }
+
+/* Gantt container and legend */
+.rpms-gantt { overflow: hidden; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
+.rpms-gantt__heading { padding: 20px 21px 12px; }
+.rpms-gantt__heading h3 { margin: 0 0 5px; }
+.rpms-gantt__heading p { margin: 0; font-size: 13px; }
+.rpms-gantt__legend {
+    display: flex; flex-wrap: wrap; gap: 14px 20px; padding: 13px 20px;
+    border-top: 1px solid #f1f5f9; border-bottom: 1px solid #e5e7eb;
+}
+.rpms-gantt__legend > span {
+    display: inline-flex; align-items: center; gap: 7px; color: #475569; font-size: 11px;
+}
+.rpms-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.rpms-legend-dot--passed { background: #94a3b8; }
+.rpms-legend-dot--current { background: #2563eb; }
+.rpms-legend-dot--upcoming { background: #16a34a; }
+.rpms-legend-dot--unscheduled { background: #cbd5e1; }
+.rpms-legend-line { display: inline-block; width: 2px; height: 14px; background: #dc2626; }
+.rpms-gantt__empty { padding: 30px 20px; color: #64748b; font-size: 13px; }
+
+/* Timeline grid */
+.rpms-gantt__scroll { width: 100%; overflow-x: auto; overflow-y: hidden; }
+.rpms-gantt__chart { min-width: 1050px; }
+.rpms-gantt__header,
+.rpms-gantt__row { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.rpms-gantt__header { min-height: 56px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+.rpms-gantt__stage-heading {
+    display: flex; align-items: center; padding: 12px 18px;
+    border-right: 1px solid #e2e8f0; color: #475569;
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+}
+.rpms-gantt__date-heading { position: relative; min-width: 0; }
+.rpms-gantt__month {
+    position: absolute; top: 50%; transform: translate(-50%, -50%);
+    color: #64748b; font-size: 11px; white-space: nowrap;
+}
+.rpms-gantt__month:first-child { transform: translate(0, -50%); }
+.rpms-gantt__month:last-child { transform: translate(-100%, -50%); }
+.rpms-gantt__row {
+    grid-template-rows: 76px auto; border-bottom: 1px solid #f1f5f9;
+}
+.rpms-gantt__row:last-child { border-bottom: 0; }
+.rpms-gantt__stage-info {
+    display: flex; align-items: center; gap: 11px; min-width: 0;
+    padding: 10px 16px; border-right: 1px solid #e2e8f0;
+}
+.rpms-gantt__number {
+    display: flex; flex: 0 0 32px; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 50%; background: #f1f5f9;
+    color: #334155; font-size: 11px; font-weight: 700;
+}
+.rpms-gantt__stage-copy { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rpms-gantt__stage-copy strong {
+    color: #1e293b; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.rpms-gantt__stage-copy small { color: #64748b; font-size: 10px; }
+.rpms-gantt__track { position: relative; min-width: 0; align-self: stretch; background: #fff; }
+.rpms-gantt__grid-line {
+    position: absolute; top: 0; bottom: 0; width: 1px;
+    background: #f1f5f9; pointer-events: none;
+}
+.rpms-gantt__today {
+    position: absolute; z-index: 4; top: 0; bottom: 0; width: 2px;
+    background: #dc2626; pointer-events: none;
+}
+.rpms-gantt__bar {
+    position: absolute; z-index: 2; top: 50%; height: 12px; min-width: 5px;
+    border-radius: 20px; transform: translateY(-50%);
+}
+.rpms-gantt__bar--passed { background: #94a3b8; }
+.rpms-gantt__bar--current { background: #2563eb; }
+.rpms-gantt__bar--upcoming { background: #16a34a; }
+.rpms-gantt__marker {
+    position: absolute; z-index: 5; top: 50%; width: 12px; height: 12px;
+    border: 2px solid #fff; border-radius: 50%; transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, .18);
+}
+.rpms-gantt__marker--passed { background: #64748b; }
+.rpms-gantt__marker--current { background: #1d4ed8; }
+.rpms-gantt__marker--upcoming { background: #16a34a; }
+.rpms-gantt__unscheduled {
+    position: absolute; top: 50%; left: 12px; transform: translateY(-50%);
+    color: #94a3b8; font-size: 10px; font-style: italic;
+}
+
+/* Expandable activity details */
+.rpms-gantt__details { grid-column: 1 / -1; min-width: 0; padding: 0 18px 12px 318px; }
+.rpms-gantt__details details { font-size: 11px; }
+.rpms-gantt__details summary { display: inline-block; color: #475569; font-weight: 600; cursor: pointer; }
+.rpms-gantt__details summary:hover { color: #1d4ed8; }
+.rpms-gantt__activity-panel {
+    padding: 12px; margin-top: 9px; border: 1px solid #e2e8f0;
+    border-radius: 7px; background: #f8fafc;
+}
+.rpms-gantt__activity-panel > p { margin: 0 0 10px; color: #64748b; line-height: 1.5; }
+.rpms-gantt__activity {
+    display: flex; align-items: center; justify-content: space-between; gap: 15px;
+    padding: 9px 0; border-top: 1px solid #e2e8f0;
+}
+.rpms-gantt__activity > div { display: flex; flex-direction: column; gap: 4px; }
+.rpms-gantt__activity strong { color: #334155; font-size: 11px; }
+.rpms-gantt__activity small { color: #94a3b8; font-size: 9px; }
+.rpms-gantt__activity > span { color: #475569; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.rpms-gantt__footer {
+    padding: 13px 20px; border-top: 1px solid #e2e8f0;
+    background: #f8fafc; color: #64748b; font-size: 11px; line-height: 1.55;
+}
+
+/* Responsive */
+@media (max-width: 1050px) {
+    .rpms-lifecycle__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .supervisor-allocation-layout { grid-template-columns: minmax(230px, .8fr) minmax(0, 1.5fr); }
+}
+@media (max-width: 760px) {
+    .supervisor-allocation-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+    .rpms-lifecycle__summary { grid-template-columns: 1fr; }
+    .rpms-period-progress__dates { align-items: flex-start; flex-direction: column; gap: 5px; }
+    .rpms-gantt__legend { flex-direction: column; align-items: flex-start; }
+    .rpms-gantt__details { padding-left: 18px; }
+}
+
+
+/* =========================================
+   MILESTONE COMPLETION OVERVIEW
+========================================= */
+
+.milestone-completion-card {
+    margin-bottom: 24px;
+    padding: 24px;
+}
+
+.milestone-completion-card__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+    margin-bottom: 24px;
+}
+
+.milestone-completion-card__header h3 {
+    margin: 5px 0 8px;
+    font-size: 18px;
+}
+
+.milestone-completion-card__header p {
+    margin-bottom: 0;
+    max-width: 750px;
+}
+
+.milestone-completion-card__eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #64748b;
+}
+
+.milestone-completion-card__due {
+    min-width: 120px;
+    text-align: right;
+}
+
+.milestone-completion-card__due span {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 12px;
+    color: #64748b;
+}
+
+.milestone-completion-card__due strong {
+    font-size: 14px;
+}
+
+
+/* Completion statistics */
+
+.milestone-completion-stats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.milestone-completion-stat {
+    padding: 15px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.milestone-completion-stat span {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #64748b;
+}
+
+.milestone-completion-stat strong {
+    font-size: 23px;
+    font-weight: 700;
+    color: #1e293b;
+}
+
+.milestone-completion-stat--success strong {
+    color: #15803d;
+}
+
+.milestone-completion-stat--warning strong {
+    color: #b45309;
+}
+
+.milestone-completion-stat--danger strong {
+    color: #b91c1c;
+}
+
+
+/* Completion progress bar */
+
+.milestone-completion-progress {
+    margin-bottom: 24px;
+}
+
+.milestone-completion-progress__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 9px;
+    font-size: 13px;
+}
+
+.milestone-completion-progress__track {
+    width: 100%;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #e2e8f0;
+}
+
+.milestone-completion-progress__fill {
+    height: 100%;
+    border-radius: inherit;
+    background: #15803d;
+    transition: width 0.3s ease;
+}
+
+.milestone-completion-progress > p {
+    margin-top: 8px;
+    margin-bottom: 0;
+    font-size: 12px;
+}
+
+
+/* Supervisor summary */
+
+.milestone-supervisor-summary {
+    padding: 18px;
+    margin-bottom: 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.milestone-section-heading {
+    margin-bottom: 14px;
+}
+
+.milestone-section-heading h4 {
+    margin: 0 0 5px;
+    font-size: 14px;
+}
+
+.milestone-section-heading p {
+    margin: 0;
+    font-size: 12px;
+}
+
+.milestone-supervisor-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.milestone-supervisor-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #fff;
+    font-size: 13px;
+}
+
+.milestone-supervisor-item strong {
+    color: #b45309;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.milestone-empty-message {
+    margin: 0;
+    padding: 12px;
+    color: #64748b;
+    font-size: 13px;
+}
+
+
+/* Outstanding student details */
+
+.milestone-outstanding-details {
+    border-top: 1px solid #e2e8f0;
+    padding-top: 16px;
+}
+
+.milestone-outstanding-details summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    color: #334155;
+}
+
+.milestone-outstanding-details summary:hover {
+    color: #0f172a;
+}
+
+.milestone-outstanding-details[open] summary {
+    margin-bottom: 18px;
+}
+
+.milestone-outstanding-details .table-wrap {
+    margin-top: 12px;
+}
+
+.milestone-status {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.milestone-status--warning {
+    color: #92400e;
+    background: #fef3c7;
+}
+
+.milestone-status--info {
+    color: #1d4ed8;
+    background: #dbeafe;
+}
+
+.milestone-status--muted {
+    color: #475569;
+    background: #e2e8f0;
+}
+
+.milestone-overdue-date {
+    color: #b91c1c;
+    font-weight: 700;
+}
+
+
+/* Responsive */
+
+@media (max-width: 900px) {
+    .milestone-completion-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .milestone-completion-card {
+        padding: 16px;
+    }
+
+    .milestone-completion-card__header {
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .milestone-completion-card__due {
+        text-align: left;
+    }
+
+    .milestone-completion-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .milestone-supervisor-list {
+        grid-template-columns: 1fr;
+    }
+
+    .milestone-supervisor-item {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+
+
+/* ==========================================
+   RESEARCH STAGE COMPLETION OVERVIEW
+========================================== */
+
+.research-stage-panel {
+    padding: 24px;
+}
+
+/* Stage selector */
+
+.research-stage-selector {
+    max-width: 650px;
+    margin-bottom: 30px;
+}
+
+.research-stage-selector label {
+    display: block;
+    margin-bottom: 9px;
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.research-stage-selector select {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 13px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    color: #111827;
+    font-size: 13px;
+}
+
+.research-stage-content[hidden] {
+    display: none !important;
+}
+
+/* Stage heading */
+
+.research-stage-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.research-stage-eyebrow {
+    display: block;
+    margin-bottom: 7px;
+    color: #6b7280;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+.research-stage-heading h3 {
+    margin: 0 0 8px;
+    color: #111827;
+    font-size: 19px;
+}
+
+.research-stage-heading p {
+    max-width: 700px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.research-stage-percentage {
+    flex-shrink: 0;
+    text-align: right;
+}
+
+.research-stage-percentage strong {
+    display: block;
+    color: #111827;
+    font-size: 28px;
+}
+
+.research-stage-percentage span {
+    color: #6b7280;
+    font-size: 12px;
+}
+
+/* Section headings */
+
+.research-stage-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 13px;
+}
+
+.research-stage-section-heading h4 {
+    margin: 0 0 5px;
+    color: #111827;
+    font-size: 14px;
+}
+
+.research-stage-section-heading p {
+    margin: 0;
+    font-size: 12px;
+}
+
+/* Scheduled activities and deadlines */
+
+.research-stage-deadlines {
+    margin: 25px 0;
+    padding: 20px;
+    border: 1px solid #e5e7eb;
+    border-radius: 9px;
+    background: #f9fafb;
+}
+
+.research-stage-deadline-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.research-stage-deadline-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    padding: 13px 15px;
+    border: 1px solid #e5e7eb;
+    border-radius: 7px;
+    background: #fff;
+}
+
+.research-stage-deadline-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.research-stage-deadline-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 35px;
+    height: 35px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: #f3f4f6;
+    color: #374151;
+}
+
+.research-stage-deadline-info strong,
+.research-stage-deadline-info div > span {
+    display: block;
+}
+
+.research-stage-deadline-info strong {
+    color: #111827;
+    font-size: 13px;
+}
+
+.research-stage-deadline-info div > span {
+    margin-top: 4px;
+    color: #6b7280;
+    font-size: 11px;
+}
+
+.research-stage-deadline-date {
+    flex-shrink: 0;
+    text-align: right;
+}
+
+.research-stage-deadline-date span {
+    display: block;
+    color: #6b7280;
+    font-size: 11px;
+}
+
+.research-stage-deadline-date strong {
+    display: block;
+    margin-top: 4px;
+    color: #374151;
+    font-size: 13px;
+}
+
+/* Completion progress */
+
+.research-stage-progress {
+    margin: 24px 0;
+}
+
+.research-stage-progress__header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 9px;
+    color: #4b5563;
+    font-size: 12px;
+}
+
+.research-stage-progress__track {
+    height: 10px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #e5e7eb;
+}
+
+.research-stage-progress__track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #374151;
+    transition: width 0.3s ease;
+}
+
+/* Completion statistics */
+
+.research-stage-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+    margin-bottom: 28px;
+}
+
+.research-stage-stat {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid #e5e7eb;
+    border-radius: 9px;
+}
+
+.research-stage-stat__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.research-stage-stat--completed
+.research-stage-stat__icon {
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.research-stage-stat--outstanding
+.research-stage-stat__icon {
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+.research-stage-stat strong {
+    display: block;
+    color: #111827;
+    font-size: 22px;
+}
+
+.research-stage-stat span:last-child {
+    display: block;
+    margin-top: 3px;
+    color: #6b7280;
+    font-size: 12px;
+}
+
+/* Supervisor follow-up */
+
+.research-stage-followup {
+    margin-bottom: 27px;
+}
+
+.research-stage-supervisors {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.research-stage-supervisor {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #f9fafb;
+    font-size: 12px;
+}
+
+.research-stage-supervisor strong {
+    flex-shrink: 0;
+    color: #374151;
+    font-size: 11px;
+}
+
+/* Outstanding students */
+
+.research-stage-outstanding {
+    padding-top: 22px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.research-stage-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 27px;
+    padding: 0 9px;
+    border-radius: 20px;
+    background: #f3f4f6;
+    color: #374151;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.research-stage-outstanding .table-wrap {
+    margin-top: 15px;
+}
+
+/* Empty states */
+
+.research-stage-empty {
+    padding: 15px;
+    border: 1px dashed #d1d5db;
+    border-radius: 8px;
+    color: #6b7280;
+    font-size: 13px;
+}
+
+/* Responsive layout */
+
+@media (max-width: 768px) {
+
+    .research-stage-panel {
+        padding: 16px;
+    }
+
+    .research-stage-heading {
+        flex-direction: column;
+    }
+
+    .research-stage-percentage {
+        text-align: left;
+    }
+
+    .research-stage-stats,
+    .research-stage-supervisors {
+        grid-template-columns: 1fr;
+    }
+
+}
+
+@media (max-width: 600px) {
+
+    .research-stage-deadline-item {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .research-stage-deadline-date {
+        padding-left: 47px;
+        text-align: left;
+    }
+
+}

@@ -310,21 +310,26 @@ class StudentController
 
     public function deadlines()
     {
-        $userId = (int) $_SESSION['user_id'];
-
         $config = require __DIR__ . '/../../config/config.php';
         $db = \App\Core\Database::connection($config['db']);
 
-        $stmt = $db->prepare("
+        // Use the student's project period.
+        $periodId = $this->activeProject['period_id'] ?? null;
+
+        if (!$periodId) {
+            $deadlines = [];
+        } else {
+            $stmt = $db->prepare("
             SELECT *
             FROM deadlines
-            WHERE status = 'PUBLISHED'
+            WHERE period_id = ?
+              AND status = 'PUBLISHED'
             ORDER BY due_at ASC
         ");
 
-        $stmt->execute();
-
-        $deadlines = $stmt->fetchAll();
+            $stmt->execute([(int) $periodId]);
+            $deadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        }
 
         require_once __DIR__ . '/../Views/student/deadlines.php';
     }
@@ -701,7 +706,6 @@ class StudentController
                     'success',
                     $item['title'] . ' draft saved successfully.'
                 );
-
             } else {
 
                 // Require a new or previously saved document.
@@ -745,7 +749,6 @@ class StudentController
                     $item['title'] . ' submitted successfully for ' . $reviewMessage . '.'
                 );
             }
-
         } catch (\Throwable $e) {
 
             // Remove newly uploaded file if the database operation fails.
@@ -837,7 +840,7 @@ class StudentController
         if (!in_array($extension, $allowedExtensions, true)) {
             throw new \RuntimeException(
                 'Invalid file format. Allowed formats: ' .
-                implode(', ', $allowedExtensions)
+                    implode(', ', $allowedExtensions)
             );
         }
 
@@ -876,7 +879,7 @@ class StudentController
         if (!in_array($mimeType, $validMimeTypes, true)) {
             throw new \RuntimeException(
                 'The uploaded file does not appear to be a valid ' .
-                strtoupper($extension) . ' file.'
+                    strtoupper($extension) . ' file.'
             );
         }
 
@@ -982,16 +985,16 @@ class StudentController
 
         $storageRoot = realpath(
             $projectRoot .
-            DIRECTORY_SEPARATOR .
-            'storage' .
-            DIRECTORY_SEPARATOR .
-            'submissions'
+                DIRECTORY_SEPARATOR .
+                'storage' .
+                DIRECTORY_SEPARATOR .
+                'submissions'
         );
 
         $filePath = realpath(
             $projectRoot .
-            DIRECTORY_SEPARATOR .
-            $file['file_path']
+                DIRECTORY_SEPARATOR .
+                $file['file_path']
         );
 
         // Prevent access outside storage/submissions.
@@ -1025,8 +1028,8 @@ class StudentController
 
         header(
             'Content-Disposition: attachment; filename="' .
-            $downloadName .
-            '"'
+                $downloadName .
+                '"'
         );
 
         header('Content-Length: ' . filesize($filePath));
@@ -1071,17 +1074,18 @@ class StudentController
 
             // 4. Get project milestones
             $stmt = $db->prepare("
-            SELECT
-                m.title,
-                m.due_date,
-                pm.status,
-                m.is_mandatory
-            FROM milestones m
-            JOIN project_milestones pm
-                ON m.milestone_id = pm.milestone_id
-            WHERE pm.project_id = ?
-            ORDER BY m.due_date ASC
-        ");
+    SELECT
+        m.title,
+        m.due_date,
+        pm.status,
+        m.is_mandatory
+    FROM milestones m
+    INNER JOIN project_milestones pm
+        ON m.milestone_id = pm.milestone_id
+    WHERE pm.project_id = ?
+      AND m.status = 'PUBLISHED'
+    ORDER BY m.due_date ASC
+");
 
             $stmt->execute([(int) $project['project_id']]);
             $milestones = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -1125,25 +1129,28 @@ class StudentController
         }
 
         // 7. Get upcoming published deadlines
+        $periodId = $project['period_id'] ?? null;
         $today = date('Y-m-d H:i:s');
 
-        $stmt = $db->prepare("
+        if ($periodId) {
+            $stmt = $db->prepare("
         SELECT
             title,
             due_at,
             deadline_type
         FROM deadlines
-        WHERE status = 'PUBLISHED'
+        WHERE period_id = ?
+          AND status = 'PUBLISHED'
           AND due_at > ?
         ORDER BY due_at ASC
         LIMIT 3
     ");
 
-        $stmt->execute([$today]);
-        $upcomingDeadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            $stmt->execute([(int) $periodId, $today]);
+            $upcomingDeadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        }
 
         // 8. Load student dashboard
         require_once __DIR__ . '/../Views/student/dashboard.php';
     }
-
 }

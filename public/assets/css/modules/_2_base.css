@@ -118,17 +118,54 @@ blockquote {
   border: 0;
 }
 
-.muted { color: var(--c-text-muted); }
-.small { font-size: var(--fs-sm); }
-.xsmall { font-size: var(--fs-xs); }
-.nowrap { white-space: nowrap; }
-.text-right { text-align: right; }
-.mt-0 { margin-top: 0; }
-.mb-0 { margin-bottom: 0; }
-.mt-4 { margin-top: var(--space-4); }
-.mt-5 { margin-top: var(--space-5); }
-.strong { font-weight: 600; }
-.mono { font-family: var(--font-mono); font-size: 0.9em; }
+.muted {
+    color: var(--c-text-muted);
+}
+
+.small {
+    font-size: var(--fs-sm);
+}
+
+.xsmall {
+    font-size: var(--fs-xs);
+}
+
+.nowrap {
+    white-space: nowrap;
+}
+
+.text-right {
+    text-align: right;
+}
+
+.mt-0 {
+    margin-top: 0;
+}
+
+.mb-0 {
+    margin-bottom: 0;
+}
+
+.mt-4 {
+    margin-top: var(--space-4);
+}
+
+.mt-5 {
+    margin-top: var(--space-5);
+}
+
+.mb-5 {
+    margin-bottom: var(--space-5);
+}
+
+.strong {
+    font-weight: 600;
+}
+
+.mono {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+}
 
 .stack > * + * {
   margin-top: var(--space-5);
