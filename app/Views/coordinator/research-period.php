@@ -307,8 +307,6 @@ foreach (($periods ?? []) as $p) {
         // Date helpers
         // ---------------------------------------------------------
 
-        // Add months to a COMPLETE YYYY-MM-DD string.
-        // Returns '' for empty or partially typed values (e.g. 0002-09-01).
         function addMonths(isoDate, months) {
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate || '');
             if (!m) return '';
@@ -318,7 +316,6 @@ foreach (($periods ?? []) as $p) {
             const day = parseInt(m[3], 10);
             if (year < 1000) return '';
 
-            // First day of the target month, then clamp the day (handles 29/30/31).
             const d = new Date(Date.UTC(year, month - 1 + months, 1));
             const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
             d.setUTCDate(Math.min(day, lastDay));
@@ -326,13 +323,10 @@ foreach (($periods ?? []) as $p) {
             return d.toISOString().slice(0, 10);
         }
 
-        // Single place that recalculates min, hint and validity from the CURRENT
-        // start date. It never overwrites the end date value.
         function refreshEnd() {
             const minEnd = addMonths(startInput.value, MIN_MONTHS);
             const maxEnd = addMonths(startInput.value, MAX_MONTHS);
 
-            // Start date empty or incomplete: reset to the generic hint.
             if (!minEnd || !maxEnd) {
                 endInput.removeAttribute('min');
                 endInput.removeAttribute('max');
@@ -356,17 +350,11 @@ foreach (($periods ?? []) as $p) {
             return true;
         }
 
-        // Recalculate on every kind of edit. Browsers differ on when a date field
-        // fires 'change', so listen to all of them. addMonths() ignores partial
-        // values and refreshEnd() never overwrites the end date, so this is safe.
         ['input', 'change', 'keyup', 'blur'].forEach(evt => {
             startInput.addEventListener(evt, refreshEnd);
             endInput.addEventListener(evt, refreshEnd);
         });
 
-        // Another script on the page (layout/footer) may fill the form when "Edit" is
-        // clicked by assigning .value directly. That fires NO events, so the hint and
-        // min/max would stay stale. Watch programmatic value changes as well.
         function watchValue(input, onChange) {
             const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
             Object.defineProperty(input, 'value', {
@@ -378,11 +366,6 @@ foreach (($periods ?? []) as $p) {
         watchValue(startInput, refreshEnd);
         watchValue(endInput, refreshEnd);
 
-        // ---------------------------------------------------------
-        // Lock periods that have ended AND are inactive (nothing left to edit).
-        // An ended period that is still marked active stays editable so it can
-        // be deactivated.
-        // ---------------------------------------------------------
         const PERIODS = <?= json_encode($periodMeta, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const periodIdInput = form.querySelector('input[name="period_id"]');
         const nameInput = document.getElementById('name');
@@ -390,13 +373,11 @@ foreach (($periods ?? []) as $p) {
         const lockNote = document.getElementById('period-locked-note');
         const activeNote = document.getElementById('active-note');
 
-        // Is the period loaded in the form already the active one?
         function wasActive() {
             const meta = PERIODS[periodIdInput.value];
             return !!meta && !!meta.active;
         }
-        // One period must always be active: the active one can't be switched off,
-        // and if no period is active at all, the one being saved has to be.
+
         function mustBeActive() {
             const anyActive = Object.values(PERIODS).some(p => p.active);
             return wasActive() || !anyActive;
@@ -412,12 +393,10 @@ foreach (($periods ?? []) as $p) {
 
             activeNote.hidden = locked || !mustBeActive();
         }
-        // Runs whenever a period is loaded into the form (period_id changes).
+
         watchValue(periodIdInput, refreshLock);
         refreshLock();
 
-        // The browser validates BEFORE the submit event fires, so refresh the limits
-        // when the Save button is pressed, ahead of that native check.
         form.querySelectorAll('button[type="submit"]').forEach(btn => {
             btn.addEventListener('click', refreshEnd);
             btn.addEventListener('mousedown', refreshEnd);
@@ -427,7 +406,6 @@ foreach (($periods ?? []) as $p) {
         // Guard: cannot activate a period whose end date is in the past.
         // ---------------------------------------------------------
         activeBox.addEventListener('change', () => {
-            // The active period (or the only period when none is active) can't be switched off.
             if (!activeBox.checked) {
                 if (mustBeActive()) {
                     activeBox.checked = true;
@@ -436,7 +414,7 @@ foreach (($periods ?? []) as $p) {
                 return;
             }
 
-            // Only a period that is BECOMING active must not be in the past.
+            // A period that is BECOMING active must not be in the past.
             const end = endInput.value;
             if (!wasActive() && end && end < today) {
                 activeBox.checked = false;
@@ -444,7 +422,7 @@ foreach (($periods ?? []) as $p) {
             }
         });
 
-        // Initial state (also correct in Edit mode).
+
         refreshEnd();
 
         // ---------------------------------------------------------
@@ -474,9 +452,7 @@ foreach (($periods ?? []) as $p) {
             }
         });
 
-        // ---------------------------------------------------------
-        // Expose for the "Edit" link in the table.
-        // ---------------------------------------------------------
+
         // ---------------------------------------------------------
         // Load an existing research period for editing
         // ---------------------------------------------------------
@@ -519,24 +495,18 @@ foreach (($periods ?? []) as $p) {
             form.querySelector('input[name="action"]').value = 'create';
             periodIdInput.value = '';
 
-            // A new period should not automatically replace the active period.
-            // If there is no active period, it must be activated.
             const anyActive = Object.values(PERIODS).some(p => p.active);
 
             activeBox.checked = !anyActive;
 
-            // Update form heading and badge
             document.getElementById('form-heading').textContent = 'New research period';
             document.getElementById('active-badge').hidden = true;
 
-            // Refresh validation and locking rules
             refreshEnd();
             refreshLock();
 
-            // Clear any previous custom validation message
             endInput.setCustomValidity('');
 
-            // Scroll to form
             document.getElementById('period-form')
                 .scrollIntoView({ behavior: 'smooth', block: 'start' });
 

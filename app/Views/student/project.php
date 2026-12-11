@@ -29,8 +29,6 @@ $errorMsg = \App\Core\Session::getFlash('error');
   <div class="page-head__text">
     <p class="eyebrow">Project record</p>
     <h1>My research project</h1>
-    <p class="lede">Your topic details: title, research area and a brief description. You can edit them until a
-      supervisor accepts your invitation.</p>
   </div>
 </div>
 
@@ -191,7 +189,6 @@ $errorMsg = \App\Core\Session::getFlash('error');
 
         <div class="form-actions">
           <button class="btn btn--primary" type="submit" disabled>Save project</button>
-          <p class="form-note">Saving is disabled while the details are locked.</p>
         </div>
       </form>
     </section>

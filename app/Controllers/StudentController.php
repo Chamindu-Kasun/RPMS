@@ -320,18 +320,73 @@ class StudentController
             $deadlines = [];
         } else {
             $stmt = $db->prepare("
-            SELECT *
-            FROM deadlines
-            WHERE period_id = ?
-              AND status = 'PUBLISHED'
-            ORDER BY due_at ASC
-        ");
+    SELECT
+        milestone_id,
+        standard_milestone_id,
+        period_id,
+        title,
+        description,
+        start_date,
+        due_date,
+        deadline_type,
+        is_mandatory,
+        evaluator,
+        status
+    FROM milestones
+    WHERE period_id = ?
+      AND status = 'PUBLISHED'
+    ORDER BY due_date ASC
+");
+
 
             $stmt->execute([(int) $periodId]);
             $deadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         }
 
         require_once __DIR__ . '/../Views/student/deadlines.php';
+    }
+
+        /*
+    |--------------------------------------------------------------------------
+    | GIDEINES
+    |--------------------------------------------------------------------------
+    */
+
+    public function guidelines()
+    {
+        // $config = require __DIR__ . '/../../config/config.php';
+        // $db = \App\Core\Database::connection($config['db']);
+
+        // // Use the student's project period.
+        // $periodId = $this->activeProject['period_id'] ?? null;
+
+        // if (!$periodId) {
+        //     $guidelines = [];
+        //     $activePeriod = null;
+        // } else {
+        //     // Fetch the active research period.
+        //     $stmtPeriod = $db->prepare("
+        //         SELECT *
+        //         FROM research_periods
+        //         WHERE period_id = ?
+        //         LIMIT 1
+        //     ");
+        //     $stmtPeriod->execute([(int) $periodId]);
+        //     $activePeriod = $stmtPeriod->fetch(\PDO::FETCH_ASSOC);
+
+        //     // Fetch published guidelines for the active period.
+        //     $stmtGuidelines = $db->prepare("
+        //         SELECT *
+        //         FROM guidelines
+        //         WHERE period_id = ?
+        //           AND status = 'PUBLISHED'
+        //         ORDER BY created_at DESC
+        //     ");
+        //     $stmtGuidelines->execute([(int) $periodId]);
+        //     $guidelines = $stmtGuidelines->fetchAll(\PDO::FETCH_ASSOC);
+        // }
+
+        require_once __DIR__ . '/../Views/student/guidelines.php';
     }
 
     /*
@@ -1128,27 +1183,32 @@ class StudentController
             $recentFeedback = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         }
 
-        // 7. Get upcoming published deadlines
+
+        // 7. Get upcoming published milestones and deadlines
         $periodId = $project['period_id'] ?? null;
         $today = date('Y-m-d H:i:s');
 
         if ($periodId) {
             $stmt = $db->prepare("
         SELECT
+            milestone_id,
             title,
-            due_at,
-            deadline_type
-        FROM deadlines
+            start_date,
+            due_date AS due_at,
+            deadline_type,
+            is_mandatory
+        FROM milestones
         WHERE period_id = ?
           AND status = 'PUBLISHED'
-          AND due_at > ?
-        ORDER BY due_at ASC
+          AND due_date > ?
+        ORDER BY due_date ASC
         LIMIT 3
     ");
 
             $stmt->execute([(int) $periodId, $today]);
             $upcomingDeadlines = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         }
+
 
         // 8. Load student dashboard
         require_once __DIR__ . '/../Views/student/dashboard.php';

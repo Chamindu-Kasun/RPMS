@@ -69,6 +69,13 @@ $supervisorFeaturesEnabled =
               </a>
             </li>
 
+            <li>
+              <a href="<?= BASE_URL ?>/student/guidelines"
+                <?= $activePage === 'guidelines' ? 'aria-current="page"' : '' ?>>
+                Guidelines
+              </a>
+            </li>
+
             <!-- Submissions Dropdown -->
             <li class="nav-dropdown">
               <button

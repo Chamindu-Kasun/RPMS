@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $title ?? 'RPMS' ?> · Supervisor · RPMS</title>
   <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=2">
 </head>
+
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
@@ -23,6 +25,12 @@
             <li><a href="<?= BASE_URL ?>/supervisor/dashboard" <?= $activePage === 'dashboard' ? 'aria-current="page"' : '' ?>>Dashboard</a></li>
             <li><a href="<?= BASE_URL ?>/supervisor/invitations" <?= $activePage === 'invitations' ? 'aria-current="page"' : '' ?>>Invitations <?= ($this->pendingInvitationsCount ?? 0) > 0 ? "<span class='nav-count'>" . ($this->pendingInvitationsCount ?? 0) . "</span>" : '' ?></a></li>
             <li><a href="<?= BASE_URL ?>/supervisor/students" <?= $activePage === 'students' ? 'aria-current="page"' : '' ?>>My Students</a></li>
+            <li>
+              <a href="<?= BASE_URL ?>/supervisor/meetings"
+                <?= $activePage === 'meetings' ? 'aria-current="page"' : '' ?>>
+                Meetings
+              </a>
+            </li>
             <li><a href="<?= BASE_URL ?>/supervisor/reviews" <?= $activePage === 'reviews' ? 'aria-current="page"' : '' ?>>Review Queue</a></li>
             <li><a href="<?= BASE_URL ?>/supervisor/profile" <?= $activePage === 'profile' ? 'aria-current="page"' : '' ?>>My Profile</a></li>
           </ul>

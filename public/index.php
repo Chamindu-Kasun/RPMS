@@ -70,6 +70,10 @@ if ($uri === '/login') {
 
     $controller = new \App\Controllers\StudentController();
     $controller->deadlines();
+} elseif ($uri === '/student/guidelines') {
+
+    $controller = new \App\Controllers\StudentController();
+    $controller->guidelines();
 } elseif ($uri === '/student/supervisor') {
 
     $controller = new \App\Controllers\StudentController();
@@ -122,11 +126,9 @@ if ($uri === '/login') {
 |--------------------------------------------------------------------------
 */
 } elseif (preg_match('/^\/student\/defences\/([a-z-]+)$/', $uri, $matches)) {
-
     $controller = new \App\Controllers\StudentController();
     $controller->defence($matches[1]);
 } elseif ($uri === '/student/meetings') {
-
     $controller = new \App\Controllers\StudentController();
     $controller->meetings();
 
@@ -136,11 +138,9 @@ if ($uri === '/login') {
 |--------------------------------------------------------------------------
 */
 } elseif ($uri === '/supervisor/dashboard') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->dashboard();
 } elseif ($uri === '/supervisor/invitations') {
-
     $controller = new \App\Controllers\SupervisorController();
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -149,25 +149,35 @@ if ($uri === '/login') {
         $controller->index();
     }
 } elseif ($uri === '/supervisor/profile') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->profile();
 } elseif ($uri === '/supervisor/reviews') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviews();
 } elseif ($uri === '/supervisor/review-submission') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviewSubmission();
 } elseif ($uri === '/supervisor/review-progress') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->reviewProgress();
 } elseif ($uri === '/supervisor/submissions/download') {
-
     $controller = new \App\Controllers\SupervisorController();
     $controller->downloadSubmission();
+} elseif ($uri === '/supervisor/students') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->students();
+} elseif ($uri === '/supervisor/meetings') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->meetings();
+} elseif ($uri === '/supervisor/meetings/create') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->scheduleMeeting();
+} elseif ($uri === '/supervisor/meetings/view') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->viewMeeting();
+} elseif ($uri === '/supervisor/meetings/download-presentation') {
+    $controller = new \App\Controllers\SupervisorController();
+    $controller->downloadMeetingPresentation();
 
     /*
 |--------------------------------------------------------------------------

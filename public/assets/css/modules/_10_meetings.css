@@ -1,0 +1,271 @@
+
+/* =========================================
+   SCHEDULE MEETING PAGE
+========================================= */
+
+#schedule-meeting-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+#schedule-meeting-form .card {
+    padding: 1.75rem;
+}
+
+#schedule-meeting-form .card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+#schedule-meeting-form .card__head h2 {
+    margin: 0 0 0.35rem;
+}
+
+#schedule-meeting-form .card__head p {
+    margin: 0;
+}
+
+/* Form groups */
+
+#schedule-meeting-form .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+#schedule-meeting-form label {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--text-primary, #263238);
+}
+
+#schedule-meeting-form .form-control {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border-color, #d5dbe1);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--text-primary, #263238);
+    font: inherit;
+    font-size: 0.9rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    box-sizing: border-box;
+}
+
+#schedule-meeting-form textarea.form-control {
+    min-height: 120px;
+    resize: vertical;
+}
+
+#schedule-meeting-form .form-control:focus {
+    outline: none;
+    border-color: #3978c5;
+    box-shadow: 0 0 0 3px rgba(57, 120, 197, 0.12);
+}
+
+#schedule-meeting-form .form-control::placeholder {
+    color: #9aa3ad;
+}
+
+#schedule-meeting-form .form-group small {
+    font-size: 0.8rem;
+}
+
+/* Date and venue fields */
+
+#schedule-meeting-form .form-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+}
+
+#schedule-meeting-form .form-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+/* =========================================
+   PRESENTATION DEADLINE
+========================================= */
+
+#schedule-meeting-form .notice {
+    padding: 1.25rem;
+    border: 1px solid #d8e3f0;
+    border-left: 4px solid #3978c5;
+    border-radius: 9px;
+    background: #f5f8fc;
+}
+
+#schedule-meeting-form .notice strong {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #234d78;
+    font-size: 0.95rem;
+}
+
+#schedule-meeting-form .notice p {
+    margin: 0;
+    color: #435466;
+    line-height: 1.6;
+}
+
+/* =========================================
+   STUDENT SELECTION
+========================================= */
+
+.student-selection-list {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.student-selection-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--border-color, #dce1e7);
+    border-radius: 9px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color 0.2s ease,
+                background 0.2s ease,
+                box-shadow 0.2s ease;
+}
+
+.student-selection-item:hover {
+    border-color: #9bb9df;
+    background: #f8fbff;
+}
+
+.student-selection-item:has(input[type="checkbox"]:checked) {
+    border-color: #3978c5;
+    background: #f1f6fd;
+    box-shadow: 0 0 0 1px rgba(57, 120, 197, 0.12);
+}
+
+.student-selection-item input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    margin-top: 3px;
+    accent-color: #3978c5;
+    cursor: pointer;
+}
+
+.student-selection-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.student-selection-details strong {
+    font-size: 0.95rem;
+    color: var(--text-primary, #263238);
+}
+
+.student-selection-details .cell-sub {
+    font-size: 0.82rem;
+    color: var(--text-secondary, #718096);
+    line-height: 1.5;
+}
+
+.student-selection-item[hidden] {
+    display: none;
+}
+
+/* Search field */
+
+#student-search {
+    max-width: 100%;
+}
+
+/* Selection count */
+
+#selected-count {
+    margin: 0 0 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary, #64748b);
+}
+
+/* No search results */
+
+#no-student-results {
+    padding: 1.5rem;
+    text-align: center;
+    border: 1px dashed var(--border-color, #d5dbe1);
+    border-radius: 8px;
+}
+
+/* =========================================
+   FORM ACTIONS
+========================================= */
+
+#schedule-meeting-form > .cluster:last-child {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.75rem;
+    padding-bottom: 1.5rem;
+}
+
+/* =========================================
+   RESPONSIVE
+========================================= */
+
+@media (max-width: 768px) {
+    #schedule-meeting-form .card {
+        padding: 1.25rem;
+    }
+
+    #schedule-meeting-form .form-row {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+
+    #schedule-meeting-form .card__head {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 480px) {
+    #schedule-meeting-form > .cluster:last-child {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #schedule-meeting-form > .cluster:last-child .btn {
+        width: 100%;
+        text-align: center;
+    }
+
+    .student-selection-item {
+        padding: 0.9rem;
+    }
+}
+
+
+#schedule-meeting-form #select-all-students,
+#schedule-meeting-form #clear-students {
+    min-height: 40px;
+    padding: 0.55rem 1rem;
+    font-size: 0.85rem;
+    border-radius: 7px;
+}
+
+#schedule-meeting-form #student-search {
+    max-width: 450px;
+}
+
+#schedule-meeting-form .badge {
+    white-space: nowrap;
+}

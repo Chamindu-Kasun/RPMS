@@ -126,6 +126,150 @@ class SupervisorController
         require_once __DIR__ . '/../Views/supervisor/dashboard.php';
     }
 
+
+    /**
+     * Display students currently assigned to this supervisor.
+     */
+    public function students(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // The page focuses on the currently active research period.
+        $stmt = $db->query("
+            SELECT period_id, name, start_date, end_date
+            FROM research_periods
+            WHERE is_active = 1
+            ORDER BY start_date DESC
+            LIMIT 1
+        ");
+        $activePeriod = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+
+        $students = [];
+        $studentStats = [
+            'total' => 0,
+            'in_progress' => 0,
+            'completed' => 0,
+            'attention' => 0,
+        ];
+
+        if ($activePeriod) {
+            $stmt = $db->prepare("
+                SELECT
+                    p.project_id,
+                    p.title AS project_title,
+                    p.research_area,
+                    p.status AS project_status,
+                    p.created_at AS project_created_at,
+                    u.user_id AS student_id,
+                    u.full_name AS student_name,
+                    u.registration_no,
+                    rp.name AS research_period,
+                    (
+                        SELECT COUNT(*)
+                        FROM project_milestones pm
+                        INNER JOIN milestones m
+                            ON m.milestone_id = pm.milestone_id
+                        WHERE pm.project_id = p.project_id
+                          AND pm.status IN ('PENDING', 'IN_PROGRESS')
+                          AND m.evaluator = 'SUPERVISOR'
+                          AND m.due_date IS NOT NULL
+                          AND m.due_date < NOW()
+                    ) AS overdue_milestones
+                FROM projects p
+                INNER JOIN users u
+                    ON u.user_id = p.student_id
+                INNER JOIN research_periods rp
+                    ON rp.period_id = p.period_id
+                WHERE p.supervisor_id = :supervisor_id
+                  AND p.period_id = :period_id
+                  AND p.is_deleted = 0
+                ORDER BY
+                    CASE p.status
+                        WHEN 'REVISION_REQUIRED' THEN 1
+                        WHEN 'IN_PROGRESS' THEN 2
+                        WHEN 'PROPOSAL_SUBMITTED' THEN 3
+                        WHEN 'SUPERVISOR_ASSIGNED' THEN 4
+                        WHEN 'AWAITING_SUPERVISOR' THEN 5
+                        WHEN 'FINAL_SUBMITTED' THEN 6
+                        WHEN 'COMPLETED' THEN 7
+                        ELSE 8
+                    END,
+                    u.full_name ASC
+            ");
+
+            $stmt->execute([
+                'supervisor_id' => $supervisorId,
+                'period_id' => (int) $activePeriod['period_id'],
+            ]);
+
+            $students = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+            // Load the milestone list for every assigned project.
+            $milestonesByProject = [];
+            if (!empty($students)) {
+                $projectIds = array_map(
+                    static fn(array $student): int => (int) $student['project_id'],
+                    $students
+                );
+
+                $placeholders = implode(',', array_fill(0, count($projectIds), '?'));
+                $milestoneStmt = $db->prepare("
+                    SELECT
+                        pm.project_id,
+                        m.milestone_id,
+                        m.title,
+                        m.description,
+                        m.start_date,
+                        m.due_date,
+                        m.deadline_type,
+                        m.is_mandatory,
+                        pm.status AS milestone_status,
+                        pm.completed_at
+                    FROM project_milestones pm
+                    INNER JOIN milestones m
+                        ON m.milestone_id = pm.milestone_id
+                    WHERE pm.project_id IN ($placeholders)
+                      AND m.status = 'PUBLISHED'
+                    ORDER BY
+                        pm.project_id ASC,
+                        m.due_date IS NULL ASC,
+                        m.due_date ASC,
+                        m.milestone_id ASC
+                ");
+                $milestoneStmt->execute($projectIds);
+
+                foreach ($milestoneStmt->fetchAll(\PDO::FETCH_ASSOC) as $milestone) {
+                    $milestonesByProject[(int) $milestone['project_id']][] = $milestone;
+                }
+            }
+
+            foreach ($students as $student) {
+                $studentStats['total']++;
+
+                if ($student['project_status'] === 'COMPLETED') {
+                    $studentStats['completed']++;
+                } elseif ($student['project_status'] === 'IN_PROGRESS') {
+                    $studentStats['in_progress']++;
+                }
+
+                if (
+                    (int) $student['overdue_milestones'] > 0 ||
+                    $student['project_status'] === 'REVISION_REQUIRED'
+                ) {
+                    $studentStats['attention']++;
+                }
+            }
+        }
+
+        $title = 'My Students';
+        $activePage = 'students';
+
+        require_once __DIR__ . '/../Views/supervisor/students.php';
+    }
+
     public function index()
     {
         $userId = $_SESSION['user_id'];
@@ -371,14 +515,13 @@ class SupervisorController
                 sv.original_filename,
                 sv.submitted_at AS item_date,
                 sv.is_late,
-                d.due_at
+                NULL AS due_at
             FROM submissions s
             INNER JOIN projects p ON p.project_id = s.project_id
             INNER JOIN users u ON u.user_id = p.student_id
             INNER JOIN submission_versions sv
                 ON sv.submission_id = s.submission_id
                AND sv.version_no = s.current_version
-            LEFT JOIN deadlines d ON d.deadline_id = s.deadline_id
             WHERE p.supervisor_id = ?
               AND p.is_deleted = 0
               AND s.status = 'SUBMITTED'
@@ -425,11 +568,10 @@ class SupervisorController
                 NULL AS original_filename,
                 pr.submitted_at AS item_date,
                 pr.is_late,
-                d.due_at
+                NULL AS due_at
             FROM progress_reports pr
             INNER JOIN projects p ON p.project_id = pr.project_id
             INNER JOIN users u ON u.user_id = p.student_id
-            LEFT JOIN deadlines d ON d.deadline_id = pr.deadline_id
             WHERE p.supervisor_id = ?
               AND p.is_deleted = 0
               AND pr.reviewed_at IS NULL
@@ -623,15 +765,14 @@ class SupervisorController
             sv.is_late,
             sv.created_at AS version_created_at,
             sv.submitted_at,
-            d.title AS deadline_title,
-            d.due_at
+            NULL AS deadline_title,
+            NULL AS due_at
         FROM submissions s
         INNER JOIN projects p ON p.project_id = s.project_id
         INNER JOIN users u ON u.user_id = p.student_id
         INNER JOIN submission_versions sv
             ON sv.submission_id = s.submission_id
            AND sv.version_no = s.current_version
-        LEFT JOIN deadlines d ON d.deadline_id = s.deadline_id
         WHERE s.submission_id = ?
           AND p.supervisor_id = ?
           AND p.is_deleted = 0
@@ -895,13 +1036,12 @@ class SupervisorController
             u.registration_no,
             m.title AS milestone_title,
             m.due_date AS milestone_due_date,
-            d.title AS deadline_title,
-            d.due_at
+            NULL AS deadline_title,
+            NULL AS due_at
         FROM progress_reports pr
         INNER JOIN projects p ON p.project_id = pr.project_id
         INNER JOIN users u ON u.user_id = p.student_id
         LEFT JOIN milestones m ON m.milestone_id = pr.milestone_id
-        LEFT JOIN deadlines d ON d.deadline_id = pr.deadline_id
         WHERE pr.report_id = ?
           AND p.supervisor_id = ?
           AND p.is_deleted = 0
@@ -941,7 +1081,6 @@ class SupervisorController
             $reportId
         ]);
 
-        $stmt->execute([$report['project_id']]);
         $previousReports = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         // All milestones assigned to this project
@@ -963,11 +1102,484 @@ class SupervisorController
 
         $stmt->execute([$report['project_id']]);
         $milestones = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        $stmt->execute([$report['project_id']]);
-        $milestones = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         $csrfToken = \App\Core\Csrf::generateToken();
 
         require_once __DIR__ . '/../Views/supervisor/review-progress.php';
+    }
+
+
+    /**
+     * List meetings created by the logged-in supervisor.
+     */
+    public function meetings(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        $stmt = $db->prepare("
+        SELECT
+            sm.*,
+            rp.name AS research_period,
+            COUNT(mp.participant_id) AS participant_count,
+            COUNT(DISTINCT CASE
+                WHEN NOT EXISTS (
+                    SELECT 1
+                    FROM meeting_presentations mpr
+                    WHERE mpr.participant_id = mp.participant_id
+                ) THEN mp.participant_id
+            END) AS pending_presentations
+        FROM supervision_meetings sm
+        INNER JOIN research_periods rp
+            ON rp.period_id = sm.period_id
+        LEFT JOIN meeting_participants mp
+            ON mp.meeting_id = sm.meeting_id
+        WHERE sm.supervisor_id = ?
+        GROUP BY sm.meeting_id
+        ORDER BY sm.scheduled_at DESC
+    ");
+
+        $stmt->execute([$supervisorId]);
+        $meetings = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $title = 'Supervision Meetings';
+        $activePage = 'meetings';
+        $csrfToken = \App\Core\Csrf::generateToken();
+
+        require_once __DIR__ . '/../Views/supervisor/meetings.php';
+    }
+
+    /**
+     * Display and process the meeting scheduling form.
+     * Research period is derived from the selected students' projects.
+     */
+    public function scheduleMeeting(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Process meeting scheduling form
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+            if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+                Session::setFlash('error', 'Invalid session. Please try again.');
+                header('Location: ' . BASE_URL . '/supervisor/meetings/create');
+                exit;
+            }
+
+            $title = trim($_POST['title'] ?? '');
+            $scheduledAtInput = trim($_POST['scheduled_at'] ?? '');
+            $venue = trim($_POST['venue'] ?? '');
+            $meetingLink = trim($_POST['meeting_link'] ?? '');
+            $agenda = trim($_POST['agenda'] ?? '');
+
+            $projectIds = $_POST['project_ids'] ?? [];
+
+            if (!is_array($projectIds)) {
+                $projectIds = [];
+            }
+
+            $projectIds = array_values(array_unique(array_filter(
+                array_map('intval', $projectIds),
+                static fn(int $id): bool => $id > 0
+            )));
+
+            $scheduledTimestamp = strtotime($scheduledAtInput);
+
+            // Basic validation
+            if (
+                $title === '' ||
+                strlen($title) > 200 ||
+                !$scheduledTimestamp ||
+                $scheduledTimestamp <= time() ||
+                count($projectIds) === 0
+            ) {
+                Session::setFlash(
+                    'error',
+                    'Enter a meeting title, choose a future date and time, and select at least one student.'
+                );
+
+                header('Location: ' . BASE_URL . '/supervisor/meetings/create');
+                exit;
+            }
+
+            if (strlen($venue) > 255 || strlen($meetingLink) > 500) {
+                Session::setFlash('error', 'The venue or meeting link is too long.');
+                header('Location: ' . BASE_URL . '/supervisor/meetings/create');
+                exit;
+            }
+
+            try {
+
+                $placeholders = implode(',', array_fill(0, count($projectIds), '?'));
+
+                // Verify selected projects belong to this supervisor
+                // and the active research period.
+                $stmt = $db->prepare("
+                SELECT
+                    p.project_id,
+                    p.period_id
+                FROM projects p
+                INNER JOIN research_periods rp
+                    ON rp.period_id = p.period_id
+                WHERE p.project_id IN ($placeholders)
+                  AND p.supervisor_id = ?
+                  AND p.is_deleted = 0
+                  AND rp.is_active = 1
+            ");
+
+                $stmt->execute(array_merge($projectIds, [$supervisorId]));
+
+                $validProjects = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+                if (count($validProjects) !== count($projectIds)) {
+                    throw new \RuntimeException(
+                        'One or more selected students are no longer assigned to you in the active research period.'
+                    );
+                }
+
+                // Ensure all selected projects belong to one research period
+                $periodIds = array_values(array_unique(array_map(
+                    static fn(array $row): int => (int) $row['period_id'],
+                    $validProjects
+                )));
+
+                if (count($periodIds) !== 1) {
+                    throw new \RuntimeException(
+                        'All selected students must belong to the same research period.'
+                    );
+                }
+
+                $scheduledAt = date(
+                    'Y-m-d H:i:s',
+                    $scheduledTimestamp
+                );
+
+                // Presentation deadline: 24 hours before meeting
+                $presentationDueAt = date(
+                    'Y-m-d H:i:s',
+                    $scheduledTimestamp - 86400
+                );
+
+                $db->beginTransaction();
+
+                // Insert meeting
+                $stmt = $db->prepare("
+                INSERT INTO supervision_meetings
+                (
+                    period_id,
+                    supervisor_id,
+                    title,
+                    scheduled_at,
+                    presentation_due_at,
+                    venue,
+                    meeting_link,
+                    agenda,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED')
+            ");
+
+                $stmt->execute([
+                    $periodIds[0],
+                    $supervisorId,
+                    $title,
+                    $scheduledAt,
+                    $presentationDueAt,
+                    $venue !== '' ? $venue : null,
+                    $meetingLink !== '' ? $meetingLink : null,
+                    $agenda !== '' ? $agenda : null
+                ]);
+
+                $meetingId = (int) $db->lastInsertId();
+
+                // Insert selected students as meeting participants
+                $participantStmt = $db->prepare("
+                INSERT INTO meeting_participants
+                    (meeting_id, project_id)
+                VALUES (?, ?)
+            ");
+
+                foreach ($projectIds as $projectId) {
+                    $participantStmt->execute([
+                        $meetingId,
+                        $projectId
+                    ]);
+                }
+
+                $db->commit();
+
+                Session::setFlash(
+                    'success',
+                    'Meeting scheduled successfully. Students can now upload their presentations.'
+                );
+
+                header('Location: ' . BASE_URL . '/supervisor/meetings');
+                exit;
+            } catch (\Throwable $e) {
+
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+
+                Session::setFlash(
+                    'error',
+                    $e instanceof \RuntimeException
+                        ? $e->getMessage()
+                        : 'Unable to schedule the meeting. Please try again.'
+                );
+
+                header('Location: ' . BASE_URL . '/supervisor/meetings/create');
+                exit;
+            }
+        }
+
+        // Retrieve students assigned to this supervisor
+        // in the active research period.
+        $stmt = $db->prepare("
+        SELECT
+            p.project_id,
+            p.period_id,
+            p.title AS project_title,
+            u.full_name AS student_name,
+            u.registration_no,
+            rp.name AS research_period
+        FROM projects p
+        INNER JOIN users u
+            ON u.user_id = p.student_id
+        INNER JOIN research_periods rp
+            ON rp.period_id = p.period_id
+        WHERE p.supervisor_id = ?
+          AND p.is_deleted = 0
+          AND rp.is_active = 1
+        ORDER BY u.full_name ASC
+    ");
+
+        $stmt->execute([$supervisorId]);
+
+        $students = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $title = 'Schedule Meeting';
+        $activePage = 'meetings';
+        $csrfToken = \App\Core\Csrf::generateToken();
+
+        require_once __DIR__ . '/../Views/supervisor/schedule-meeting.php';
+    }
+
+
+    /**
+     * Display details of a supervision meeting.
+     */
+    public function viewMeeting(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+        $meetingId = (int) ($_GET['id'] ?? 0);
+
+        if ($meetingId <= 0) {
+            Session::setFlash('error', 'Invalid meeting.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Retrieve meeting details and verify ownership.
+        $stmt = $db->prepare("
+        SELECT
+            sm.*,
+            rp.name AS research_period,
+            u.full_name AS supervisor_name
+        FROM supervision_meetings sm
+        INNER JOIN research_periods rp
+            ON rp.period_id = sm.period_id
+        INNER JOIN users u
+            ON u.user_id = sm.supervisor_id
+        WHERE sm.meeting_id = ?
+          AND sm.supervisor_id = ?
+        LIMIT 1
+    ");
+        $stmt->execute([$meetingId, $supervisorId]);
+        $meeting = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$meeting) {
+            Session::setFlash('error', 'Meeting not found.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        // Retrieve participants and their latest presentation and feedback.
+        $stmt = $db->prepare("
+        SELECT
+            mp.participant_id,
+            mp.attendance_status,
+            p.project_id,
+            p.title AS project_title,
+            p.status AS project_status,
+            u.user_id AS student_id,
+            u.full_name AS student_name,
+            u.registration_no,
+
+            mpr.presentation_id,
+            mpr.version_no,
+            mpr.original_filename,
+            mpr.file_size,
+            mpr.is_late,
+            mpr.submitted_at,
+
+            mf.feedback_id,
+            mf.strengths,
+            mf.improvement_areas,
+            mf.required_improvements,
+            mf.general_comments,
+            mf.feedback_date
+
+        FROM meeting_participants mp
+
+        INNER JOIN projects p
+            ON p.project_id = mp.project_id
+
+        INNER JOIN users u
+            ON u.user_id = p.student_id
+
+        LEFT JOIN (
+            SELECT participant_id, MAX(version_no) AS latest_version
+            FROM meeting_presentations
+            GROUP BY participant_id
+        ) latest
+            ON latest.participant_id = mp.participant_id
+
+        LEFT JOIN meeting_presentations mpr
+            ON mpr.participant_id = latest.participant_id
+           AND mpr.version_no = latest.latest_version
+
+        LEFT JOIN meeting_feedback mf
+            ON mf.participant_id = mp.participant_id
+
+        WHERE mp.meeting_id = ?
+
+        ORDER BY u.full_name ASC
+    ");
+        $stmt->execute([$meetingId]);
+        $participants = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        // Retrieve action items for existing feedback records.
+        $actionItemsByFeedback = [];
+
+        $feedbackIds = array_values(array_filter(array_map(
+            static fn(array $participant): int =>
+            (int) ($participant['feedback_id'] ?? 0),
+            $participants
+        )));
+
+        if (!empty($feedbackIds)) {
+            $placeholders = implode(',', array_fill(0, count($feedbackIds), '?'));
+
+            $stmt = $db->prepare("
+            SELECT
+                action_item_id,
+                feedback_id,
+                action_description,
+                due_date,
+                status,
+                completed_at
+            FROM meeting_action_items
+            WHERE feedback_id IN ($placeholders)
+            ORDER BY due_date IS NULL ASC, due_date ASC, action_item_id ASC
+        ");
+            $stmt->execute($feedbackIds);
+
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $actionItem) {
+                $actionItemsByFeedback[(int) $actionItem['feedback_id']][] = $actionItem;
+            }
+        }
+
+        $title = 'Meeting Details';
+        $activePage = 'meetings';
+        $csrfToken = Csrf::generateToken();
+
+        require_once __DIR__ . '/../Views/supervisor/meeting-details.php';
+    }
+
+
+    /**
+     * Securely download a meeting presentation.
+     */
+    public function downloadMeetingPresentation(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+        $presentationId = (int) ($_GET['id'] ?? 0);
+
+        if ($presentationId <= 0) {
+            http_response_code(404);
+            exit('Presentation not found.');
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Ensure the presentation belongs to a meeting created by this supervisor.
+        $stmt = $db->prepare("
+        SELECT
+            mpr.file_path,
+            mpr.original_filename,
+            mpr.mime_type
+        FROM meeting_presentations mpr
+        INNER JOIN meeting_participants mp
+            ON mp.participant_id = mpr.participant_id
+        INNER JOIN supervision_meetings sm
+            ON sm.meeting_id = mp.meeting_id
+        WHERE mpr.presentation_id = ?
+          AND sm.supervisor_id = ?
+        LIMIT 1
+    ");
+        $stmt->execute([$presentationId, $supervisorId]);
+        $file = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$file || empty($file['file_path'])) {
+            http_response_code(404);
+            exit('Presentation not found.');
+        }
+
+        // Files must be stored under the private meeting-presentation directory.
+        $projectRoot = dirname(__DIR__, 2);
+
+        $storageRoot = realpath(
+            $projectRoot . DIRECTORY_SEPARATOR . 'storage'
+                . DIRECTORY_SEPARATOR . 'meeting-presentations'
+        );
+
+        $filePath = realpath(
+            $projectRoot . DIRECTORY_SEPARATOR . $file['file_path']
+        );
+
+        if (
+            !$storageRoot ||
+            !$filePath ||
+            strpos($filePath, $storageRoot . DIRECTORY_SEPARATOR) !== 0 ||
+            !is_file($filePath)
+        ) {
+            http_response_code(404);
+            exit('File not found.');
+        }
+
+        $downloadName = basename(
+            $file['original_filename'] ?: 'presentation'
+        );
+
+        header('Content-Type: application/octet-stream');
+        header(
+            'Content-Disposition: attachment; filename="' .
+                str_replace('"', '', $downloadName) . '"'
+        );
+        header('Content-Length: ' . filesize($filePath));
+        header('X-Content-Type-Options: nosniff');
+
+        readfile($filePath);
+        exit;
     }
 }

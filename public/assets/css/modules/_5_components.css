@@ -1964,3 +1964,62 @@ a.stat:hover {
         align-items: flex-start;
     }
 }
+
+
+/* Student Search */
+.student-search-row {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin: 1.25rem 0;
+}
+
+.student-search-group {
+    flex: 1;
+    width: 100%;
+}
+
+.student-search-group label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary, #333);
+}
+
+.student-search-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.student-search-icon {
+    position: absolute;
+    left: 14px;
+    display: flex;
+    align-items: center;
+    color: #888;
+    pointer-events: none;
+}
+
+.student-search-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.65rem 0.85rem 0.65rem 2.65rem;
+    border: 1px solid #d6dce5;
+    border-radius: 8px;
+    background: #fff;
+    color: #333;
+    font-size: 0.9rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.student-search-input::placeholder {
+    color: #9ca3af;
+}
+
+.student-search-input:focus {
+    outline: none;
+    border-color: #64748b;
+    box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.12);
+}
