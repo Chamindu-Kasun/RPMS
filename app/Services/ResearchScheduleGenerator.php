@@ -2,10 +2,14 @@
 
 namespace App\Services;
 
+use DateTimeImmutable;
 use PDO;
 use RuntimeException;
-use DateTimeImmutable;
+use Throwable;
 
+/**
+ * Builds the period schedule.
+ */
 class ResearchScheduleGenerator
 {
     private PDO $db;
@@ -16,329 +20,170 @@ class ResearchScheduleGenerator
     }
 
     /**
-     * Generate draft deadlines and milestones for a research period.
+     * Generate draft schedule entries for a research period.
      *
-     * Existing schedules are never overwritten.
-     *
-     * @return array
+     * @return array{deadlines_generated:int,milestones_generated:int}
      */
     public function generate(int $periodId, int $createdBy): array
     {
         if ($periodId <= 0 || $createdBy <= 0) {
-            throw new RuntimeException(
-                'Invalid research period or coordinator.'
-            );
+            throw new RuntimeException('A valid research period and coordinator are required.');
         }
 
-        $this->db->beginTransaction();
-
         try {
+            $this->db->beginTransaction();
 
-            // 1. Load and validate research period.
-            $periodStmt = $this->db->prepare("
-                SELECT period_id, name, start_date, end_date
-                FROM research_periods
-                WHERE period_id = ?
-                FOR UPDATE
-            ");
-
+            $periodStmt = $this->db->prepare(
+                'SELECT period_id, start_date, end_date
+                 FROM research_periods
+                 WHERE period_id = ?
+                 FOR UPDATE'
+            );
             $periodStmt->execute([$periodId]);
-
             $period = $periodStmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$period) {
-                throw new RuntimeException(
-                    'Research period not found.'
-                );
+                throw new RuntimeException('Research period not found.');
             }
 
-            $startDate = new DateTimeImmutable(
-                $period['start_date']
+            $existingStmt = $this->db->prepare(
+                'SELECT COUNT(*) FROM milestones WHERE period_id = ?'
             );
+            $existingStmt->execute([$periodId]);
+            if ((int) $existingStmt->fetchColumn() > 0) {
+                throw new RuntimeException(
+                    'A schedule has already been generated for this research period. Edit the existing draft schedule instead.'
+                );
+            }
 
-            $endDate = new DateTimeImmutable(
-                $period['end_date']
+            $start = new DateTimeImmutable($period['start_date']);
+            $end = new DateTimeImmutable($period['end_date']);
+            if ($end < $start) {
+                throw new RuntimeException('The research-period end date must be after its start date.');
+            }
+
+            $templatesStmt = $this->db->query(
+                "SELECT
+                    sm.standard_milestone_id,
+                    sm.title,
+                    sm.description,
+                    sm.evaluator,
+                    sm.sequence_no,
+                    sd.standard_milestone_id AS deadline_template_id,
+                    sd.deadline_type,
+                    sd.display_order,
+                    sd.schedule_percent
+                 FROM standard_milestones sm
+                 LEFT JOIN (
+                    SELECT
+                        standard_milestone_id,
+                        MAX(deadline_type) AS deadline_type,
+                        MIN(display_order) AS display_order,
+                        MAX(schedule_percent) AS schedule_percent
+                    FROM standard_deadlines
+                    GROUP BY standard_milestone_id
+                 ) sd ON sd.standard_milestone_id = sm.standard_milestone_id
+                 WHERE sm.is_active = 1
+                 ORDER BY sm.sequence_no ASC, sm.standard_milestone_id ASC"
             );
+            $templates = $templatesStmt->fetchAll(PDO::FETCH_ASSOC);
 
-            if ($endDate <= $startDate) {
-                throw new RuntimeException(
-                    'Research period end date must be after its start date.'
-                );
+            if (!$templates) {
+                throw new RuntimeException('No active standard milestones are configured.');
             }
 
-            // 2. Prevent duplicate schedule generation.
-            $checkDeadlines = $this->db->prepare("
-                SELECT COUNT(*)
-                FROM deadlines
-                WHERE period_id = ?
-            ");
+            $totalDays = (int) $start->diff($end)->format('%a');
+            $templateCount = count($templates);
 
-            $checkDeadlines->execute([$periodId]);
-
-            $existingDeadlines = (int) $checkDeadlines->fetchColumn();
-
-            $checkMilestones = $this->db->prepare("
-                SELECT COUNT(*)
-                FROM milestones
-                WHERE period_id = ?
-            ");
-
-            $checkMilestones->execute([$periodId]);
-
-            $existingMilestones = (int) $checkMilestones->fetchColumn();
-
-            if ($existingDeadlines > 0 || $existingMilestones > 0) {
-                throw new RuntimeException(
-                    'This research period already contains deadlines or milestones. '
-                    . 'Automatic generation was cancelled to protect existing records.'
-                );
-            }
-
-            // 3. Load standard deadline templates.
-            $deadlineStmt = $this->db->query("
-                SELECT
-                    standard_deadline_id,
-                    title,
-                    description,
-                    deadline_type,
-                    display_order,
-                    schedule_percent
-                FROM standard_deadlines
-                ORDER BY display_order ASC
-            ");
-
-            $deadlineTemplates = $deadlineStmt->fetchAll(
-                PDO::FETCH_ASSOC
-            );
-
-            if (empty($deadlineTemplates)) {
-                throw new RuntimeException(
-                    'No standard deadline templates are available.'
-                );
-            }
-
-            // 4. Load active standard milestone templates.
-            $milestoneStmt = $this->db->query("
-                SELECT
+            $insertMilestone = $this->db->prepare(
+                "INSERT INTO milestones (
                     standard_milestone_id,
-                    title,
-                    description,
-                    evaluator,
-                    sequence_no,
-                    schedule_percent
-                FROM standard_milestones
-                WHERE is_active = 1
-                ORDER BY sequence_no ASC
-            ");
-
-            $milestoneTemplates = $milestoneStmt->fetchAll(
-                PDO::FETCH_ASSOC
-            );
-
-            if (empty($milestoneTemplates)) {
-                throw new RuntimeException(
-                    'No active standard milestone templates are available.'
-                );
-            }
-
-            // 5. Validate all template percentages.
-            foreach ($deadlineTemplates as $template) {
-                $this->validatePercentage(
-                    $template['schedule_percent'],
-                    $template['title']
-                );
-            }
-
-            foreach ($milestoneTemplates as $template) {
-                $this->validatePercentage(
-                    $template['schedule_percent'],
-                    $template['title']
-                );
-            }
-
-            // 6. Prepare insert statements.
-            $insertDeadline = $this->db->prepare("
-                INSERT INTO deadlines (
                     period_id,
                     title,
                     description,
-                    due_at,
-                    deadline_type,
-                    status,
-                    created_by
-                )
-                VALUES (?, ?, ?, ?, ?, 'DRAFT', ?)
-            ");
-
-            $insertMilestone = $this->db->prepare("
-                INSERT INTO milestones (
-                    period_id,
-                    title,
-                    description,
+                    start_date,
                     due_date,
+                    deadline_type,
                     is_mandatory,
                     created_by,
                     evaluator,
                     status
-                )
-                VALUES (?, ?, ?, ?, 1, ?, ?, 'DRAFT')
-            ");
+                 ) VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, ?, 'DRAFT')"
+            );
 
-            $deadlineCount = 0;
-            $milestoneCount = 0;
+            $projectStmt = $this->db->prepare(
+                'SELECT project_id
+                 FROM projects
+                 WHERE period_id = ? AND is_deleted = 0'
+            );
+            $projectStmt->execute([$periodId]);
+            $projectIds = array_map('intval', $projectStmt->fetchAll(PDO::FETCH_COLUMN));
 
-            // 7. Generate deadlines.
-            foreach ($deadlineTemplates as $template) {
+            $assignProjectMilestone = $this->db->prepare(
+                "INSERT IGNORE INTO project_milestones
+                    (project_id, milestone_id, status, updated_at)
+                 VALUES (?, ?, 'PENDING', NOW())"
+            );
 
-                $dueDate = $this->calculateDate(
-                    $startDate,
-                    $endDate,
-                    (float) $template['schedule_percent']
-                );
+            $deadlinesGenerated = 0;
+            $milestonesGenerated = 0;
 
-                // Keep the existing application convention:
-                // deadlines default to 23:59.
-                $dueAt = $dueDate . ' 23:59:00';
+            foreach ($templates as $index => $template) {
+                $percent = $template['schedule_percent'];
+                if ($percent !== null) {
+                    $percent = (float) $percent;
+                    if ($percent < 0 || $percent > 100) {
+                        throw new RuntimeException(
+                            'A standard deadline has an invalid schedule percentage (must be between 0 and 100).'
+                        );
+                    }
+                    $offsetDays = (int) round($totalDays * ($percent / 100));
+                } else {
+                    $sequenceFraction = ($index + 1) / ($templateCount + 1);
+                    $offsetDays = (int) round($totalDays * $sequenceFraction);
+                }
 
-                $description = $this->limitDescription(
-                    $template['description']
-                );
-
-                $insertDeadline->execute([
-                    $periodId,
-                    $template['title'],
-                    $description,
-                    $dueAt,
-                    $template['deadline_type'],
-                    $createdBy
-                ]);
-
-                $deadlineCount++;
-            }
-
-            // 8. Generate milestones.
-            foreach ($milestoneTemplates as $template) {
-
-                $dueDate = $this->calculateDate(
-                    $startDate,
-                    $endDate,
-                    (float) $template['schedule_percent']
-                );
-
-                $description = $this->limitDescription(
-                    $template['description']
-                );
+                $dueDate = $start->modify('+' . $offsetDays . ' days')->format('Y-m-d') . ' 23:59:00';
+                $deadlineType = $template['deadline_type'] ?: 'SOFT';
+                $evaluator = in_array($template['evaluator'], ['SUPERVISOR', 'PANEL'], true)
+                    ? $template['evaluator']
+                    : 'SUPERVISOR';
 
                 $insertMilestone->execute([
+                    (int) $template['standard_milestone_id'],
                     $periodId,
                     $template['title'],
-                    $description,
+                    $template['description'],
                     $dueDate,
+                    $deadlineType,
                     $createdBy,
-                    $template['evaluator']
+                    $evaluator,
                 ]);
 
                 $milestoneId = (int) $this->db->lastInsertId();
 
-                // 9. Assign this milestone to all current
-                // non-deleted projects in the research period.
-                $assignStmt = $this->db->prepare("
-                    INSERT INTO project_milestones (
-                        project_id,
-                        milestone_id,
-                        status
-                    )
-                    SELECT
-                        project_id,
-                        ?,
-                        'PENDING'
-                    FROM projects
-                    WHERE period_id = ?
-                      AND is_deleted = 0
-                ");
+                foreach ($projectIds as $projectId) {
+                    $assignProjectMilestone->execute([$projectId, $milestoneId]);
+                }
 
-                $assignStmt->execute([
-                    $milestoneId,
-                    $periodId
-                ]);
-
-                $milestoneCount++;
+                if ($template['deadline_template_id'] !== null) {
+                    $deadlinesGenerated++;
+                } else {
+                    $milestonesGenerated++;
+                }
             }
 
-            // 10. Commit everything together.
             $this->db->commit();
 
             return [
-                'period_id' => $periodId,
-                'period_name' => $period['name'],
-                'deadlines_generated' => $deadlineCount,
-                'milestones_generated' => $milestoneCount
+                'deadlines_generated' => $deadlinesGenerated,
+                'milestones_generated' => $milestonesGenerated,
             ];
-
-        } catch (\Throwable $e) {
-
+        } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
-
             throw $e;
         }
-    }
-
-    /**
-     * Calculate a date based on the percentage of the period.
-     *
-     * 0%   = period start
-     * 50%  = period midpoint
-     * 100% = period end
-     */
-    private function calculateDate(
-        DateTimeImmutable $startDate,
-        DateTimeImmutable $endDate,
-        float $percentage
-    ): string {
-
-        $totalDays = (int) $startDate
-            ->diff($endDate)
-            ->format('%a');
-
-        $offsetDays = (int) round(
-            ($totalDays * $percentage) / 100,
-            0,
-            PHP_ROUND_HALF_UP
-        );
-
-        return $startDate
-            ->modify('+' . $offsetDays . ' days')
-            ->format('Y-m-d');
-    }
-
-    /**
-     * Validate the schedule percentage.
-     */
-    private function validatePercentage(
-        $percentage,
-        string $title
-    ): void {
-
-        if (
-            $percentage === null ||
-            !is_numeric($percentage) ||
-            (float) $percentage < 0 ||
-            (float) $percentage > 100
-        ) {
-            throw new RuntimeException(
-                'Invalid schedule percentage for: ' . $title
-            );
-        }
-    }
-
-    private function limitDescription(?string $description): ?string
-    {
-        if ($description === null) {
-            return null;
-        }
-
-        return mb_substr($description, 0, 1000);
     }
 }

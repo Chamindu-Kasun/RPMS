@@ -48,15 +48,11 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   }
 
   $buttonLabel = $hasAssignment ? 'Reactivate assignment' : 'Assign to period';
-?>
-  <form method="POST"
-    action="<?= BASE_URL ?>/coordinator/users"
-    style="display:inline;"
+  ?>
+  <form method="POST" action="<?= BASE_URL ?>/coordinator/users" style="display:inline;"
     onsubmit="return confirm('<?= $hasAssignment ? 'Reactivate' : 'Assign' ?> this user to <?= $escape($activePeriod['name']) ?>?');">
 
-    <input type="hidden"
-      name="csrf_token"
-      value="<?= \App\Core\Csrf::generateToken() ?>">
+    <input type="hidden" name="csrf_token" value="<?= \App\Core\Csrf::generateToken() ?>">
 
     <input type="hidden" name="user_id" value="<?= (int) $user['user_id'] ?>">
     <input type="hidden" name="action" value="assign_period">
@@ -65,14 +61,12 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
       <?= $escape($buttonLabel) ?>
     </button>
   </form>
-<?php
+  <?php
 };
 ?>
 
 <?php if ($successMsg): ?>
-  <div class="alert alert--success"
-    style="margin-top:1rem;margin-bottom:1rem;"
-    role="status">
+  <div class="alert alert--success" style="margin-top:1rem;margin-bottom:1rem;" role="status">
     <div class="alert__body">
       <p><?= $escape($successMsg) ?></p>
     </div>
@@ -80,9 +74,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
 <?php endif; ?>
 
 <?php if ($errorMsg): ?>
-  <div class="alert alert--danger"
-    style="margin-top:1rem;margin-bottom:1rem;"
-    role="alert">
+  <div class="alert alert--danger" style="margin-top:1rem;margin-bottom:1rem;" role="alert">
     <div class="alert__body">
       <p><?= $escape($errorMsg) ?></p>
     </div>
@@ -93,38 +85,39 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   <div class="page-head__text">
     <p class="eyebrow">Accounts</p>
     <h1>Users</h1>
-    <p class="muted">
-      Manage user accounts and research-period assignments.
-    </p>
   </div>
 
   <div class="page-head__actions">
-    <a class="btn btn--primary"
-      href="#user-form"
-      onclick="resetUserForm();">
+    <a class="btn btn--primary" href="#user-form" onclick="resetUserForm();">
       Add user
     </a>
   </div>
 </div>
 
-<!-- ACTIVE RESEARCH PERIOD -->
-<div class="card section-gap">
-  <div class="card__body">
-    <p class="eyebrow">Active research period</p>
+<?php if (!$activePeriod): ?>
 
-    <?php if ($activePeriod): ?>
-      <h2><?= $escape($activePeriod['name']) ?></h2>
-      <p class="muted">
-        <?= $escape($activePeriod['start_date']) ?>
-        to
-        <?= $escape($activePeriod['end_date']) ?>
-      </p>
-    <?php else: ?>
+  <!-- NO ACTIVE RESEARCH PERIOD -->
+  <div class="card section-gap">
+    <div class="card__body">
+      <p class="eyebrow">Active research period</p>
+
       <p class="muted">
         No active research period. Students and supervisors
         cannot currently be assigned to a period.
       </p>
-    <?php endif; ?>
+    </div>
+  </div>
+
+<?php endif; ?>
+
+<!-- USER SEARCH -->
+<div class="card section-gap">
+  <div class="card__body">
+    <div class="field">
+      <label for="userSearch">Search users</label>
+      <input type="search" class="input" id="userSearch"
+        placeholder="Search by name, email, index number or department." autocomplete="off">
+    </div>
   </div>
 </div>
 
@@ -160,9 +153,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   <!-- =========================================
          TAB 1: ALL USERS
     ========================================== -->
-  <section class="tab-panel tab-panel--default"
-    id="users-all"
-    aria-labelledby="all-heading">
+  <section class="tab-panel tab-panel--default" id="users-all" aria-labelledby="all-heading">
 
     <h2 id="all-heading" class="visually-hidden">All users</h2>
 
@@ -234,26 +225,23 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
                     <?php $renderAssignmentAction($u); ?>
                   <?php endif; ?>
 
-                  <form method="POST"
-                    action="<?= BASE_URL ?>/coordinator/users"
-                    style="display:inline;"
-                    onsubmit="return confirm('<?= $u['is_active'] ? 'Deactivate' : 'Reactivate' ?> this account?');">
+                  <form method="POST" action="<?= BASE_URL ?>/coordinator/users" style="display:inline;" data-confirm
+                    data-confirm-title="<?= $u['is_active'] ? 'Deactivate account' : 'Reactivate account' ?>"
+                    data-confirm-message="<?= $u['is_active']
+                      ? 'Are you sure you want to deactivate this account? The user will no longer be able to log in.'
+                      : 'Are you sure you want to reactivate this account? The user will be able to log in again.' ?>"
+                    data-confirm-button="<?= $u['is_active'] ? 'Deactivate account' : 'Reactivate account' ?>">
 
-                    <input type="hidden"
-                      name="csrf_token"
-                      value="<?= \App\Core\Csrf::generateToken() ?>">
+                    <input type="hidden" name="csrf_token" value="<?= \App\Core\Csrf::generateToken() ?>">
 
-                    <input type="hidden"
-                      name="user_id"
-                      value="<?= (int) $u['user_id'] ?>">
+                    <input type="hidden" name="user_id" value="<?= (int) $u['user_id'] ?>">
 
-                    <input type="hidden"
-                      name="action"
-                      value="<?= $u['is_active'] ? 'deactivate' : 'reactivate' ?>">
+                    <input type="hidden" name="action" value="<?= $u['is_active'] ? 'deactivate' : 'reactivate' ?>">
 
-                    <button type="submit"
-                      class="btn btn--<?= $u['is_active'] ? 'danger-outline' : 'primary' ?> btn--sm">
+                    <button type="submit" class="btn btn--<?= $u['is_active'] ? 'danger-outline' : 'primary' ?> btn--sm">
+
                       <?= $u['is_active'] ? 'Deactivate' : 'Reactivate' ?>
+
                     </button>
                   </form>
 
@@ -269,9 +257,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   <!-- =========================================
          TAB 2: STUDENTS
     ========================================== -->
-  <section class="tab-panel"
-    id="users-students"
-    aria-labelledby="students-heading">
+  <section class="tab-panel" id="users-students" aria-labelledby="students-heading">
 
     <h2 id="students-heading" class="visually-hidden">Students</h2>
 
@@ -333,9 +319,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   <!-- =========================================
          TAB 3: SUPERVISORS
     ========================================== -->
-  <section class="tab-panel"
-    id="users-supervisors"
-    aria-labelledby="supervisors-heading">
+  <section class="tab-panel" id="users-supervisors" aria-labelledby="supervisors-heading">
 
     <h2 id="supervisors-heading" class="visually-hidden">Supervisors</h2>
 
@@ -385,9 +369,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
   <!-- =========================================
          TAB 4: COORDINATORS
     ========================================== -->
-  <section class="tab-panel"
-    id="users-coordinators"
-    aria-labelledby="coordinators-heading">
+  <section class="tab-panel" id="users-coordinators" aria-labelledby="coordinators-heading">
 
     <h2 id="coordinators-heading" class="visually-hidden">Coordinators</h2>
 
@@ -439,22 +421,15 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
 <!-- =========================================
      ADD / EDIT USER FORM
 ========================================== -->
-<section class="card section-gap"
-  id="user-form"
-  aria-labelledby="form-heading">
+<section class="card section-gap" id="user-form" aria-labelledby="form-heading">
 
   <div class="card__head">
     <h2 id="form-heading">Add a user</h2>
   </div>
 
-  <form class="form-grid form-grid--2"
-    id="userForm"
-    method="POST"
-    action="<?= BASE_URL ?>/coordinator/users">
+  <form class="form-grid form-grid--2" id="userForm" method="POST" action="<?= BASE_URL ?>/coordinator/users">
 
-    <input type="hidden"
-      name="csrf_token"
-      value="<?= \App\Core\Csrf::generateToken() ?>">
+    <input type="hidden" name="csrf_token" value="<?= \App\Core\Csrf::generateToken() ?>">
 
     <input type="hidden" name="action" id="form_action" value="create">
 
@@ -466,13 +441,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
         Full name <span class="req">*</span>
       </label>
 
-      <input class="input"
-        type="text"
-        id="full_name"
-        name="full_name"
-        required
-        maxlength="120"
-        autocomplete="off">
+      <input class="input" type="text" id="full_name" name="full_name" required maxlength="120" autocomplete="off">
     </div>
 
     <!-- EMAIL -->
@@ -481,13 +450,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
         E-mail <span class="req">*</span>
       </label>
 
-      <input class="input"
-        type="email"
-        id="email"
-        name="email"
-        required
-        maxlength="150"
-        autocomplete="off">
+      <input class="input" type="email" id="email" name="email" required maxlength="150" autocomplete="off">
 
       <p class="hint">Used to log in. Must be unique.</p>
     </div>
@@ -516,12 +479,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
         Index or staff number <span class="req">*</span>
       </label>
 
-      <input class="input"
-        type="text"
-        id="registration_no"
-        name="registration_no"
-        required
-        maxlength="20"
+      <input class="input" type="text" id="registration_no" name="registration_no" required maxlength="20"
         placeholder="e.g. 2023CS041 or STF-014">
     </div>
 
@@ -545,12 +503,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
         Temporary password <span class="req" id="password-required">*</span>
       </label>
 
-      <input class="input"
-        type="password"
-        id="temporary_password"
-        name="temporary_password"
-        required
-        minlength="8"
+      <input class="input" type="password" id="temporary_password" name="temporary_password" required minlength="8"
         autocomplete="new-password">
 
       <p class="hint" id="password-hint">
@@ -562,11 +515,8 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
     <div class="field" id="period-field">
       <label for="period_display">Research period</label>
 
-      <input class="input"
-        type="text"
-        id="period_display"
-        value="<?= $escape($activePeriodName ?? 'No active research period') ?>"
-        disabled>
+      <input class="input" type="text" id="period_display"
+        value="<?= $escape($activePeriodName ?? 'No active research period') ?>" disabled>
 
       <p class="hint" id="period-hint">
         Students and supervisors will be assigned to the active research period.
@@ -577,10 +527,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
     <div class="field span-2" id="eligibility-field">
 
       <label class="choice" for="is_eligible">
-        <input type="checkbox"
-          id="is_eligible"
-          name="is_eligible"
-          value="1">
+        <input type="checkbox" id="is_eligible" name="is_eligible" value="1">
 
         <span>
           <strong>Eligible student</strong>
@@ -597,11 +544,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
     <div class="field span-2" id="period-status-field">
 
       <label class="choice" for="period_is_active">
-        <input type="checkbox"
-          id="period_is_active"
-          name="period_is_active"
-          value="1"
-          checked>
+        <input type="checkbox" id="period_is_active" name="period_is_active" value="1" checked>
 
         <span>
           <strong>Active period assignment</strong>
@@ -614,11 +557,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
     <div class="field span-2" id="account-status-field">
 
       <label class="choice" for="is_active">
-        <input type="checkbox"
-          id="is_active"
-          name="is_active"
-          value="1"
-          checked>
+        <input type="checkbox" id="is_active" name="is_active" value="1" checked>
 
         <span>
           <strong>Active account</strong>
@@ -630,15 +569,11 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
     <!-- FORM ACTIONS -->
     <div class="form-actions span-2">
 
-      <button class="btn btn--primary"
-        type="submit"
-        id="submit-button">
+      <button class="btn btn--primary" type="submit" id="submit-button">
         Save user
       </button>
 
-      <a class="btn btn--secondary"
-        href="<?= BASE_URL ?>/coordinator/users"
-        onclick="resetUserForm();">
+      <a class="btn btn--secondary" href="<?= BASE_URL ?>/coordinator/users" onclick="resetUserForm();">
         Cancel
       </a>
 
@@ -651,7 +586,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
 </section>
 
 <script>
-  (function() {
+  (function () {
 
     const form = document.getElementById('userForm');
 
@@ -693,8 +628,8 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
 
       periodStatusField.style.display =
         (isStudent || isSupervisor) && actionInput.value === 'edit' ?
-        '' :
-        'none';
+          '' :
+          'none';
 
       periodField.style.display =
         isCoordinator ? 'none' : '';
@@ -717,7 +652,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
       }
     }
 
-    window.resetUserForm = function() {
+    window.resetUserForm = function () {
 
       form.reset();
 
@@ -744,7 +679,7 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
       updateRoleFields();
     };
 
-    window.loadEditForm = function(user) {
+    window.loadEditForm = function (user) {
 
       actionInput.value = 'edit';
       userIdInput.value = user.user_id;
@@ -791,6 +726,27 @@ $renderAssignmentAction = static function (array $user) use ($activePeriod, $esc
         block: 'start'
       });
     };
+
+    // USER SEARCH
+    const userSearch = document.getElementById('userSearch');
+
+    userSearch.addEventListener('input', function () {
+      const searchTerm = this.value.trim().toLowerCase();
+
+      const userTables = document.querySelectorAll(
+        '#users-all table, #users-students table, ' +
+        '#users-supervisors table, #users-coordinators table'
+      );
+
+      userTables.forEach(table => {
+        const rows = table.querySelectorAll('tbody tr');
+
+        rows.forEach(row => {
+          const rowText = row.textContent.toLowerCase();
+          row.style.display = rowText.includes(searchTerm) ? '' : 'none';
+        });
+      });
+    });
 
     role.addEventListener('change', updateRoleFields);
 

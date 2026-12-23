@@ -1,0 +1,115 @@
+
+/* RPMS reusable confirmation modal */
+
+.rpms-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(20, 30, 35, 0.48);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.rpms-modal-overlay.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+.rpms-modal {
+    width: 100%;
+    max-width: 420px;
+    padding: 28px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 18px 55px rgba(0, 0, 0, 0.18);
+    text-align: center;
+    transform: translateY(12px);
+    transition: transform 0.2s ease;
+}
+
+.rpms-modal-overlay.is-visible .rpms-modal {
+    transform: translateY(0);
+}
+
+.rpms-modal__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 17px;
+    border-radius: 50%;
+    background: #fdf0ed;
+    color: #a12d23;
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.rpms-modal h3 {
+    margin: 0 0 10px;
+    color: #263238;
+    font-size: 21px;
+}
+
+.rpms-modal p {
+    margin: 0;
+    color: #68757c;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.rpms-modal__actions {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 25px;
+}
+
+.rpms-modal__actions button {
+    min-width: 105px;
+    padding: 11px 18px;
+    border: none;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.rpms-modal__cancel {
+    background: #eef1f2;
+    color: #45545a;
+}
+
+.rpms-modal__confirm {
+    background: #a12d23;
+    color: #fff;
+}
+
+.rpms-modal__cancel:hover {
+    background: #e0e6e8;
+}
+
+.rpms-modal__confirm:hover {
+    background: #85231b;
+}
+
+@media (max-width: 480px) {
+    .rpms-modal {
+        padding: 23px 18px;
+    }
+
+    .rpms-modal__actions {
+        flex-direction: column-reverse;
+    }
+
+    .rpms-modal__actions button {
+        width: 100%;
+    }
+}

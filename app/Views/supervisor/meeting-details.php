@@ -1,4 +1,3 @@
-
 <?php
 $title = 'Meeting Details';
 $activePage = 'meetings';
@@ -16,299 +15,297 @@ $submittedCount = count(array_filter(
     $participants,
     static fn($p) => !empty($p['presentation_id'])
 ));
+
+$meetingDate = !empty($meeting['scheduled_at'])
+    ? date('d M Y', strtotime($meeting['scheduled_at']))
+    : 'Not scheduled';
+
+$meetingTime = !empty($meeting['scheduled_at'])
+    ? date('h:i A', strtotime($meeting['scheduled_at']))
+    : '';
+
+$presentationDeadline = !empty($meeting['presentation_due_at'])
+    ? date('d M Y, h:i A', strtotime($meeting['presentation_due_at']))
+    : 'Not specified';
+
+$status = strtolower((string) ($meeting['status'] ?? 'scheduled'));
+$statusClass = preg_replace('/[^a-z0-9_-]/', '', $status);
 ?>
 
-<div class="page-head">
-    <div class="page-head__text">
-        <p class="eyebrow">Supervisor / Meetings</p>
-        <h1><?= $escape($meeting['title']) ?></h1>
-        <p class="muted">
-            <?= $escape($meeting['research_period']) ?>
-        </p>
-    </div>
+<div class="meeting-page">
+    <div class="page-head meeting-hero">
+        <div class="page-head__text">
+            <p class="meeting-eyebrow">Supervisor / Meetings</p>
+            <h1 class="meeting-title"><?= $escape($meeting['title'] ?? 'Meeting Details') ?></h1>
+            <p class="meeting-period"><?= $escape($meeting['research_period'] ?? '') ?></p>
+        </div>
 
-    <div>
-        <a href="<?= BASE_URL ?>/supervisor/meetings"
-           class="btn btn--secondary">
-            Back to Meetings
+        <a href="<?= BASE_URL ?>/supervisor/meetings" class="btn btn--secondary">
+            ← Back to Meetings
         </a>
     </div>
-</div>
 
-<section class="card mb-5">
-    <div class="card__head">
-        <div>
-            <h2>Meeting Information</h2>
-            <p class="muted">Schedule and meeting arrangements</p>
-        </div>
-    </div>
-
-    <div class="form-row">
-        <div>
-            <label>Date and Time</label>
-            <p>
-                <strong>
-                    <?= $escape(date('d M Y, h:i A', strtotime($meeting['scheduled_at']))) ?>
-                </strong>
-            </p>
+    <section class="card meeting-panel">
+        <div class="meeting-panel__header">
+            <div>
+                <h2>Meeting Information</h2>
+                <p>Schedule and meeting arrangements</p>
+            </div>
+            <span class="meeting-status meeting-status--<?= $escape($statusClass) ?>">
+                <?= $escape($meeting['status'] ?? 'Scheduled') ?>
+            </span>
         </div>
 
-        <div>
-            <label>Presentation Deadline</label>
-            <p>
-                <strong>
-                    <?= $escape(date('d M Y, h:i A', strtotime($meeting['presentation_due_at']))) ?>
-                </strong>
-            </p>
+        <div class="meeting-info-grid">
+            <div class="meeting-info">
+                <span class="meeting-info__label">Date and time</span>
+                <p class="meeting-info__value">
+                    <?= $escape($meetingDate) ?>
+                    <?php if ($meetingTime): ?>
+                        <span class="meeting-info__subvalue"><?= $escape($meetingTime) ?></span>
+                    <?php endif; ?>
+                </p>
+            </div>
+
+            <div class="meeting-info">
+                <span class="meeting-info__label">Venue</span>
+                <p class="meeting-info__value"><?= $escape($meeting['venue'] ?: 'Not specified') ?></p>
+            </div>
+
+            <div class="meeting-info">
+                <span class="meeting-info__label">Meeting link</span>
+                <p class="meeting-info__value">
+                    <?php if (!empty($meeting['meeting_link'])): ?>
+                        <a class="meeting-link" href="<?= $escape($meeting['meeting_link']) ?>" target="_blank"
+                            rel="noopener noreferrer">
+                            Join meeting ↗
+                        </a>
+                    <?php else: ?>
+                        <span class="meeting-info__subvalue">Not specified</span>
+                    <?php endif; ?>
+                </p>
+            </div>
         </div>
 
-        <div>
-            <label>Research Period</label>
-            <p><?= $escape($meeting['research_period']) ?></p>
-        </div>
+        <?php if (!empty($meeting['agenda'])): ?>
+            <div class="meeting-agenda">
+                <h3>Meeting agenda</h3>
+                <p><?= nl2br($escape($meeting['agenda'])) ?></p>
+            </div>
+        <?php endif; ?>
+    </section>
 
-        <div>
-            <label>Status</label>
-            <p>
-                <span class="badge">
-                    <?= $escape($meeting['status']) ?>
-                </span>
-            </p>
-        </div>
-
-        <div>
-            <label>Venue</label>
-            <p><?= $escape($meeting['venue'] ?: 'Not specified') ?></p>
-        </div>
-
-        <div>
-            <label>Meeting Link</label>
-            <p>
-                <?php if (!empty($meeting['meeting_link'])): ?>
-                    <a href="<?= $escape($meeting['meeting_link']) ?>"
-                       target="_blank"
-                       rel="noopener noreferrer">
-                        Join Meeting
-                    </a>
-                <?php else: ?>
-                    Not specified
-                <?php endif; ?>
-            </p>
-        </div>
-    </div>
-
-    <?php if (!empty($meeting['agenda'])): ?>
-        <div class="mt-4">
-            <label>Agenda</label>
-            <p><?= nl2br($escape($meeting['agenda'])) ?></p>
-        </div>
-    <?php endif; ?>
-</section>
-
-<section class="card mb-5">
-    <div class="card__head">
-        <div>
-            <h2>Student Presentations</h2>
-            <p class="muted">
-                <?= $submittedCount ?> of <?= $totalParticipants ?>
-                students have submitted their presentations.
-            </p>
-        </div>
-    </div>
-
-    <?php if (empty($participants)): ?>
-
-        <div class="empty-state">
-            <p>No students have been added to this meeting.</p>
-        </div>
-
-    <?php else: ?>
-
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Student</th>
-                        <th>Research Project</th>
-                        <th>Presentation</th>
-                        <th>Submitted</th>
-                        <th>Attendance</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    <?php foreach ($participants as $participant): ?>
-                        <tr>
-                            <td>
-                                <strong>
-                                    <?= $escape($participant['student_name']) ?>
-                                </strong>
-                                <div class="cell-sub">
-                                    <?= $escape($participant['registration_no']) ?>
-                                </div>
-                            </td>
-
-                            <td>
-                                <?= $escape($participant['project_title']) ?>
-                            </td>
-
-                            <td>
-                                <?php if (!empty($participant['presentation_id'])): ?>
-
-                                    <strong>
-                                        Version <?= (int) $participant['version_no'] ?>
-                                    </strong>
-
-                                    <div class="cell-sub">
-                                        <?= $escape($participant['original_filename']) ?>
-                                    </div>
-
-                                    <a href="<?= BASE_URL ?>/supervisor/meetings/download-presentation?id=<?= (int) $participant['presentation_id'] ?>">
-                                        Download
-                                    </a>
-
-                                    <?php if ((int) $participant['is_late'] === 1): ?>
-                                        <div>
-                                            <span class="badge">Late</span>
-                                        </div>
-                                    <?php endif; ?>
-
-                                <?php else: ?>
-
-                                    <span class="muted">Not submitted</span>
-
-                                <?php endif; ?>
-                            </td>
-
-                            <td>
-                                <?php if (!empty($participant['submitted_at'])): ?>
-                                    <?= $escape(date(
-                                        'd M Y, h:i A',
-                                        strtotime($participant['submitted_at'])
-                                    )) ?>
-                                <?php else: ?>
-                                    <span class="muted">—</span>
-                                <?php endif; ?>
-                            </td>
-
-                            <td>
-                                <?= $escape($participant['attendance_status']) ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-
-    <?php endif; ?>
-</section>
-
-<section class="card">
-    <div class="card__head">
-        <div>
-            <h2>Individual Student Feedback</h2>
-            <p class="muted">
-                Feedback and action items recorded for each participant
-            </p>
-        </div>
-    </div>
-
-    <?php foreach ($participants as $participant): ?>
-
-        <div class="mb-5">
-            <h3><?= $escape($participant['student_name']) ?></h3>
-
-            <p class="muted">
-                <?= $escape($participant['registration_no']) ?>
-                · <?= $escape($participant['project_title']) ?>
-            </p>
-
-            <?php if (!empty($participant['feedback_id'])): ?>
-
-                <div class="form-row">
-                    <div>
-                        <label>Strengths</label>
-                        <p><?= nl2br($escape($participant['strengths'])) ?></p>
-                    </div>
-
-                    <div>
-                        <label>Areas for Improvement</label>
-                        <p><?= nl2br($escape($participant['improvement_areas'])) ?></p>
-                    </div>
-
-                    <div>
-                        <label>Required Improvements</label>
-                        <p><?= nl2br($escape($participant['required_improvements'])) ?></p>
-                    </div>
-
-                    <div>
-                        <label>General Comments</label>
-                        <p><?= nl2br($escape($participant['general_comments'])) ?></p>
+    <section class="card meeting-panel">
+        <div class="meeting-panel__header">
+            <div>
+                <h2>Student Presentations</h2>
+                <p>Presentation submissions and attendance for this meeting.</p>
+            </div>
+            <div class="meeting-progress">
+                <strong><?= $submittedCount ?> / <?= $totalParticipants ?></strong>
+                <span>Presentations submitted</span>
+                <div class="meeting-progress__track" aria-label="Submission progress">
+                    <div class="meeting-progress__fill"
+                        style="width: <?= $totalParticipants > 0 ? (int) round(($submittedCount / $totalParticipants) * 100) : 0 ?>%">
                     </div>
                 </div>
-
-                <h4>Action Items</h4>
-
-                <?php
-                $feedbackId = (int) $participant['feedback_id'];
-                $actionItems = $actionItemsByFeedback[$feedbackId] ?? [];
-                ?>
-
-                <?php if (empty($actionItems)): ?>
-
-                    <p class="muted">No action items recorded.</p>
-
-                <?php else: ?>
-
-                    <div class="table-wrap">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Action</th>
-                                    <th>Due Date</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($actionItems as $action): ?>
-                                    <tr>
-                                        <td><?= $escape($action['action_description']) ?></td>
-                                        <td>
-                                            <?= !empty($action['due_date'])
-                                                ? $escape(date('d M Y', strtotime($action['due_date'])))
-                                                : '—' ?>
-                                        </td>
-                                        <td><?= $escape($action['status']) ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-
-                <?php endif; ?>
-
-                <?php if (!empty($participant['feedback_date'])): ?>
-                    <p class="cell-sub">
-                        Feedback date:
-                        <?= $escape(date(
-                            'd M Y',
-                            strtotime($participant['feedback_date'])
-                        )) ?>
-                    </p>
-                <?php endif; ?>
-
-            <?php else: ?>
-
-                <p class="muted">
-                    Feedback has not yet been recorded for this student.
-                </p>
-
-            <?php endif; ?>
+            </div>
         </div>
 
-        <hr>
+        <?php if (empty($participants)): ?>
+            <div class="meeting-empty">
+                <strong>No students added yet</strong>
+                <span>Students assigned to this meeting will appear here.</span>
+            </div>
+        <?php else: ?>
+            <div class="meeting-table-wrap">
+                <table class="meeting-table">
+                    <thead>
+                        <tr>
+                            <th>Student</th>
+                            <th>Research project</th>
+                            <th>Presentation</th>
+                            <th>Submitted</th>
+                            <th>Attendance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($participants as $participant): ?>
+                            <tr>
+                                <td>
+                                    <strong><?= $escape($participant['student_name']) ?></strong>
+                                    <div class="cell-sub"><?= $escape($participant['registration_no']) ?></div>
+                                </td>
+                                <td><?= $escape($participant['project_title']) ?></td>
+                                <td>
+                                    <?php if (!empty($participant['presentation_id'])): ?>
+                                        <a class="meeting-link"
+                                            href="<?= BASE_URL ?>/supervisor/meetings/download-presentation?id=<?= (int) $participant['presentation_id'] ?>">
+                                            Download ↓
+                                        </a>
+                                        <?php if ((int) $participant['is_late'] === 1): ?>
+                                            <div><span class="meeting-tag meeting-tag--late">Late submission</span></div>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="cell-sub">Not submitted</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php if (!empty($participant['submitted_at'])): ?>
+                                        <?= $escape(date('d M Y, h:i A', strtotime($participant['submitted_at']))) ?>
+                                    <?php else: ?>
+                                        <span class="cell-sub">—</span>
+                                    <?php endif; ?>
+                                </td>
 
-    <?php endforeach; ?>
-</section>
+                                <td>
+                                    <form method="POST" action="<?= BASE_URL ?>/supervisor/meetings/update-attendance"
+                                        class="attendance-form">
+
+                                        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+
+                                        <input type="hidden" name="meeting_id" value="<?= (int) $meeting['meeting_id'] ?>">
+
+                                        <input type="hidden" name="participant_id"
+                                            value="<?= (int) $participant['participant_id'] ?>">
+
+                                        <select name="attendance_status" required>
+                                            <option value="NOT_MARKED" <?= ($participant['attendance_status'] ?? 'NOT_MARKED') === 'NOT_MARKED' ? 'selected' : '' ?>>
+                                                Not Marked
+                                            </option>
+
+                                            <option value="PRESENT" <?= ($participant['attendance_status'] ?? '') === 'PRESENT' ? 'selected' : '' ?>>
+                                                Present
+                                            </option>
+
+                                            <option value="ABSENT" <?= ($participant['attendance_status'] ?? '') === 'ABSENT' ? 'selected' : '' ?>>
+                                                Absent
+                                            </option>
+
+                                            <option value="EXCUSED" <?= ($participant['attendance_status'] ?? '') === 'EXCUSED' ? 'selected' : '' ?>>
+                                                Excused
+                                            </option>
+                                        </select>
+
+                                        <button type="submit" class="btn btn--primary btn--small">
+                                            Save
+                                        </button>
+                                    </form>
+                                </td>
+
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+
+
+    <section class="card meeting-panel">
+
+        <div class="meeting-panel__header">
+            <div>
+                <h2>Individual Student Feedback</h2>
+                <p>Provide and update feedback for each student.</p>
+            </div>
+        </div>
+
+        <?php if (empty($participants)): ?>
+
+            <div class="meeting-empty">
+                <strong>No students available</strong>
+                <span>Add students to the meeting to provide feedback.</span>
+            </div>
+
+        <?php else: ?>
+
+            <?php foreach ($participants as $participant): ?>
+
+                <article class="student-feedback">
+
+                    <div class="student-feedback__heading">
+                        <div>
+                            <h3><?= $escape($participant['student_name']) ?></h3>
+
+                            <p class="cell-sub">
+                                <?= $escape($participant['registration_no']) ?>
+                                · <?= $escape($participant['project_title']) ?>
+                            </p>
+                        </div>
+
+                        <?php if (!empty($participant['feedback_id'])): ?>
+                            <span class="meeting-tag">Feedback Saved</span>
+                        <?php else: ?>
+                            <span class="meeting-tag">Pending Feedback</span>
+                        <?php endif; ?>
+                    </div>
+
+                    <form method="POST" action="<?= BASE_URL ?>/supervisor/meetings/save-feedback"
+                        class="meeting-feedback-form">
+
+                        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+
+                        <input type="hidden" name="meeting_id" value="<?= (int) $meeting['meeting_id'] ?>">
+
+                        <input type="hidden" name="participant_id" value="<?= (int) $participant['participant_id'] ?>">
+
+                        <div class="form-group">
+                            <label>Strengths</label>
+                            <textarea name="strengths" rows="3"
+                                placeholder="Describe the student's strengths..."><?= $escape($participant['strengths'] ?? '') ?></textarea>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Areas for Improvement</label>
+                            <textarea name="improvement_areas" rows="3"
+                                placeholder="Describe areas that need improvement..."><?= $escape($participant['improvement_areas'] ?? '') ?></textarea>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Required Improvements</label>
+                            <textarea name="required_improvements" rows="3"
+                                placeholder="Specify the improvements expected from the student..."><?= $escape($participant['required_improvements'] ?? '') ?></textarea>
+                        </div>
+
+                        <div class="form-group">
+                            <label>General Comments</label>
+                            <textarea name="general_comments" rows="3"
+                                placeholder="Enter additional comments..."><?= $escape($participant['general_comments'] ?? '') ?></textarea>
+                        </div>
+
+                        <div class="feedback-form__footer">
+
+                            <?php if (!empty($participant['feedback_date'])): ?>
+                                <span class="cell-sub">
+                                    Last updated:
+                                    <?= $escape(date(
+                                        'd M Y, h:i A',
+                                        strtotime($participant['feedback_date'])
+                                    )) ?>
+                                </span>
+                            <?php else: ?>
+                                <span class="cell-sub">Not yet submitted</span>
+                            <?php endif; ?>
+
+                            <button type="submit" class="btn btn--primary">
+                                <?= !empty($participant['feedback_id'])
+                                    ? 'Update Feedback'
+                                    : 'Save Feedback' ?>
+                            </button>
+
+                        </div>
+
+                    </form>
+
+                </article>
+
+            <?php endforeach; ?>
+
+        <?php endif; ?>
+
+    </section>
+
+</div>
 
 <?php require_once __DIR__ . '/../layouts/supervisor-footer.php'; ?>

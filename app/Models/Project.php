@@ -25,7 +25,8 @@ class Project
             SELECT p.*, u.full_name AS supervisor_name
             FROM projects p
             LEFT JOIN users u ON p.supervisor_id = u.user_id
-            WHERE p.student_id = ? AND p.is_deleted = 0
+            WHERE p.student_id = ?
+              AND p.is_deleted = 0
             LIMIT 1
         ");
 
@@ -57,7 +58,11 @@ class Project
             VALUES (?, ?, ?)
         ");
 
-        $stmt->execute([$projectId, $status, $updatedBy]);
+        $stmt->execute([
+            $projectId,
+            $status,
+            $updatedBy
+        ]);
 
         return $result;
     }
@@ -73,8 +78,12 @@ class Project
     ): bool {
         $stmt = $this->db->prepare("
             UPDATE projects
-            SET title = ?, research_area = ?, description = ?
-            WHERE project_id = ? AND is_deleted = 0
+            SET
+                title = ?,
+                research_area = ?,
+                description = ?
+            WHERE project_id = ?
+              AND is_deleted = 0
         ");
 
         return $stmt->execute([
@@ -86,15 +95,12 @@ class Project
     }
 
     /**
-     * Create a new project and assign all milestones
-     * belonging to its research period.
-     *
-     * Milestones can be DRAFT or PUBLISHED.
-     * Students will only see PUBLISHED milestones.
+     * Create a new project and assign all PUBLISHED milestones
      */
     public function create(int $studentId, int $periodId): int
     {
         try {
+            // Start transaction.
             $this->db->beginTransaction();
 
             // 1. Create the project.
@@ -117,8 +123,12 @@ class Project
                 )
             ");
 
-            $stmt->execute([$periodId, $studentId]);
+            $stmt->execute([
+                $periodId,
+                $studentId
+            ]);
 
+            // Get the newly created project ID.
             $projectId = (int) $this->db->lastInsertId();
 
             if ($projectId <= 0) {
@@ -127,7 +137,7 @@ class Project
                 );
             }
 
-            // 2. Assign all milestones belonging to this period.
+            // 2. Assign PUBLISHED milestones to the new project.
             $stmt = $this->db->prepare("
                 INSERT INTO project_milestones (
                     project_id,
@@ -140,9 +150,13 @@ class Project
                     'PENDING'
                 FROM milestones m
                 WHERE m.period_id = ?
+                  AND m.status = 'PUBLISHED'
             ");
 
-            $stmt->execute([$projectId, $periodId]);
+            $stmt->execute([
+                $projectId,
+                $periodId
+            ]);
 
             // 3. Commit project creation and milestone assignments.
             $this->db->commit();
@@ -151,6 +165,7 @@ class Project
 
         } catch (Throwable $e) {
 
+            // Roll back both operations if either one fails.
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }

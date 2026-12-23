@@ -8,7 +8,6 @@ require_once __DIR__ . '/../layouts/header.php';
       <div class="page-head__text">
         <p class="eyebrow">Academic Staff</p>
         <h1>Available Supervisors</h1>
-        <p class="lede">Browse the academic staff to find a supervisor who matches your research interests.</p>
       </div>
     </div>
 

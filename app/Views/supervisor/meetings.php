@@ -1,4 +1,3 @@
-
 <?php
 $title = 'Supervision Meetings';
 $activePage = 'meetings';
@@ -10,36 +9,36 @@ $escape = static fn($value): string =>
 
 $meetings = $meetings ?? [];
 
-$upcomingMeetings = array_filter(
-    $meetings,
-    static fn($meeting) =>
-        $meeting['status'] === 'SCHEDULED' &&
-        strtotime($meeting['scheduled_at']) >= time()
-);
+$upcomingMeetings = [];
+$pastMeetings = [];
 
-$pastMeetings = array_filter(
-    $meetings,
-    static fn($meeting) =>
-        $meeting['status'] !== 'SCHEDULED' ||
-        strtotime($meeting['scheduled_at']) < time()
-);
+foreach ($meetings as $meeting) {
+    $scheduledTimestamp = !empty($meeting['scheduled_at'])
+        ? strtotime($meeting['scheduled_at'])
+        : false;
+
+    if (
+        ($meeting['status'] ?? '') === 'SCHEDULED' &&
+        $scheduledTimestamp !== false &&
+        $scheduledTimestamp >= time()
+    ) {
+        $upcomingMeetings[] = $meeting;
+    } else {
+        $pastMeetings[] = $meeting;
+    }
+}
 ?>
 
 <div class="page-head">
     <div class="page-head__text">
         <p class="eyebrow">Supervisor</p>
         <h1>Supervision Meetings</h1>
-        <p class="muted">
-            Schedule meetings, monitor student presentations and manage supervision sessions.
-        </p>
     </div>
 
-    <div>
-        <a href="<?= BASE_URL ?>/supervisor/meetings/create"
-           class="btn btn--primary">
-            + Schedule Meeting
-        </a>
-    </div>
+    <a href="<?= BASE_URL ?>/supervisor/meetings/create"
+       class="btn btn--primary">
+        + Schedule Meeting
+    </a>
 </div>
 
 <!-- UPCOMING MEETINGS -->
@@ -81,17 +80,21 @@ $pastMeetings = array_filter(
                         <th>Students</th>
                         <th>Pending Presentations</th>
                         <th>Status</th>
-                        <th>Action</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
 
                 <tbody>
                     <?php foreach ($upcomingMeetings as $meeting): ?>
+                        <?php
+                        $meetingId = (int) $meeting['meeting_id'];
+                        $scheduledTimestamp = strtotime($meeting['scheduled_at']);
+                        $pendingCount = (int) ($meeting['pending_presentations'] ?? 0);
+                        ?>
+
                         <tr>
                             <td>
-                                <strong>
-                                    <?= $escape($meeting['title']) ?>
-                                </strong>
+                                <strong><?= $escape($meeting['title']) ?></strong>
 
                                 <?php if (!empty($meeting['venue'])): ?>
                                     <div class="cell-sub">
@@ -101,27 +104,20 @@ $pastMeetings = array_filter(
                             </td>
 
                             <td>
-                                <?= date(
-                                    'j M Y',
-                                    strtotime($meeting['scheduled_at'])
-                                ) ?>
-
+                                <?= date('j M Y', $scheduledTimestamp) ?>
                                 <div class="cell-sub">
-                                    <?= date(
-                                        'h:i A',
-                                        strtotime($meeting['scheduled_at'])
-                                    ) ?>
+                                    <?= date('h:i A', $scheduledTimestamp) ?>
                                 </div>
                             </td>
 
                             <td>
-                                <?= (int) $meeting['participant_count'] ?>
+                                <?= (int) ($meeting['participant_count'] ?? 0) ?>
                             </td>
 
                             <td>
-                                <?php if ((int) $meeting['pending_presentations'] > 0): ?>
+                                <?php if ($pendingCount > 0): ?>
                                     <span class="badge badge--warn">
-                                        <?= (int) $meeting['pending_presentations'] ?> pending
+                                        <?= $pendingCount ?> pending
                                     </span>
                                 <?php else: ?>
                                     <span class="badge badge--success">
@@ -137,10 +133,17 @@ $pastMeetings = array_filter(
                             </td>
 
                             <td>
-                                <a href="<?= BASE_URL ?>/supervisor/meetings/view?id=<?= (int) $meeting['meeting_id'] ?>"
-                                   class="btn btn--secondary">
-                                    View Details
-                                </a>
+                                <div class="cluster">
+                                    <a href="<?= BASE_URL ?>/supervisor/meetings/view?id=<?= $meetingId ?>"
+                                       class="btn btn--secondary">
+                                        View
+                                    </a>
+
+                                    <a href="<?= BASE_URL ?>/supervisor/meetings/edit?id=<?= $meetingId ?>"
+                                       class="btn btn--primary">
+                                        Edit
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -150,7 +153,6 @@ $pastMeetings = array_filter(
 
     <?php endif; ?>
 </section>
-
 
 <!-- MEETING HISTORY -->
 <section class="card mb-5">
@@ -165,9 +167,9 @@ $pastMeetings = array_filter(
 
     <?php if (empty($pastMeetings)): ?>
 
-        <p class="muted">
-            No previous meetings available.
-        </p>
+        <div class="empty-state">
+            <p class="muted">No previous meetings available.</p>
+        </div>
 
     <?php else: ?>
 
@@ -185,22 +187,23 @@ $pastMeetings = array_filter(
 
                 <tbody>
                     <?php foreach ($pastMeetings as $meeting): ?>
-
                         <?php
-                        $status = $meeting['status'];
+                        $status = $meeting['status'] ?? 'SCHEDULED';
 
                         $statusClass = match ($status) {
                             'COMPLETED' => 'badge--success',
                             'CANCELLED' => 'badge--danger',
                             default => 'badge--neutral'
                         };
+
+                        $scheduledTimestamp = !empty($meeting['scheduled_at'])
+                            ? strtotime($meeting['scheduled_at'])
+                            : false;
                         ?>
 
                         <tr>
                             <td>
-                                <strong>
-                                    <?= $escape($meeting['title']) ?>
-                                </strong>
+                                <strong><?= $escape($meeting['title']) ?></strong>
 
                                 <?php if (!empty($meeting['venue'])): ?>
                                     <div class="cell-sub">
@@ -210,14 +213,13 @@ $pastMeetings = array_filter(
                             </td>
 
                             <td>
-                                <?= date(
-                                    'j M Y, h:i A',
-                                    strtotime($meeting['scheduled_at'])
-                                ) ?>
+                                <?= $scheduledTimestamp
+                                    ? date('j M Y, h:i A', $scheduledTimestamp)
+                                    : 'Not specified' ?>
                             </td>
 
                             <td>
-                                <?= (int) $meeting['participant_count'] ?>
+                                <?= (int) ($meeting['participant_count'] ?? 0) ?>
                             </td>
 
                             <td>
@@ -233,7 +235,6 @@ $pastMeetings = array_filter(
                                 </a>
                             </td>
                         </tr>
-
                     <?php endforeach; ?>
                 </tbody>
             </table>
@@ -242,6 +243,5 @@ $pastMeetings = array_filter(
     <?php endif; ?>
 </section>
 
-<?php
-require_once __DIR__ . '/../layouts/supervisor-footer.php';
-?>
+<?php require_once __DIR__ . '/../layouts/supervisor-footer.php'; ?>
+```

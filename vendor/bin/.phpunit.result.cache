@@ -1,0 +1,1 @@
+{"version":2,"defects":[],"times":{"UploadValidatorTest::testAcceptsValidPdfFile":0.003,"UploadValidatorTest::testRejectsInvalidFileType":0.003,"UploadValidatorTest::testRejectsFileLargerThan10MB":0.002,"UploadValidatorTest::testRejectsEmptyFile":0.005}}

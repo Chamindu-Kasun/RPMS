@@ -47,13 +47,13 @@ foreach (($periods ?? []) as $p) {
     <div class="page-head__text">
         <p class="eyebrow">Programme set-up</p>
         <h1>Research period</h1>
-        <p class="lede">The academic year the deadlines, guidelines and milestones belong to. Only one period can be
+        <p class="lede">Only one period can be
             active at a time.</p>
     </div>
 </div>
 
-<div class="layout-detail">
-    <section class="card" id="period-form" aria-labelledby="form-heading">
+<div style="display: flex; justify-content: center; align-items: center;">
+    <section class="card" id="period-form" aria-labelledby="form-heading" style="width: 100%;">
         <div class="card__head">
             <h2 id="form-heading">
                 <?= $activePeriod ? 'Edit research period' : 'New research period' ?>
@@ -120,19 +120,7 @@ foreach (($periods ?? []) as $p) {
         </form>
     </section>
 
-    <aside class="stack" aria-label="Period contents">
-        <section class="card" aria-labelledby="contents-heading">
-            <h2 id="contents-heading">In this period</h2>
-            <dl class="dl-grid small">
-                <dt>Deadlines</dt>
-                <dd><a href="<?= BASE_URL ?>/coordinator/deadlines"><?= (int) $stats['deadlines'] ?></a></dd>
-                <dt>Eligible students</dt>
-                <dd><a href="<?= BASE_URL ?>/coordinator/users"><?= (int) $stats['students'] ?></a></dd>
-                <dt>Projects</dt>
-                <dd><a href="<?= BASE_URL ?>/coordinator/projects"><?= (int) $stats['projects'] ?></a></dd>
-            </dl>
-        </section>
-    </aside>
+    
 </div>
 
 <section class="section-gap" aria-labelledby="periods-heading">

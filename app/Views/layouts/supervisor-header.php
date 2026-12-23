@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $title ?? 'RPMS' ?> · Supervisor · RPMS</title>
   <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=2">
+  <script src="<?= BASE_URL ?>/assets/js/confirm-modal.js" defer></script>
 </head>
 
 <body>
@@ -23,7 +24,6 @@
         <nav class="main-nav" aria-label="Supervisor">
           <ul>
             <li><a href="<?= BASE_URL ?>/supervisor/dashboard" <?= $activePage === 'dashboard' ? 'aria-current="page"' : '' ?>>Dashboard</a></li>
-            <li><a href="<?= BASE_URL ?>/supervisor/invitations" <?= $activePage === 'invitations' ? 'aria-current="page"' : '' ?>>Invitations <?= ($this->pendingInvitationsCount ?? 0) > 0 ? "<span class='nav-count'>" . ($this->pendingInvitationsCount ?? 0) . "</span>" : '' ?></a></li>
             <li><a href="<?= BASE_URL ?>/supervisor/students" <?= $activePage === 'students' ? 'aria-current="page"' : '' ?>>My Students</a></li>
             <li>
               <a href="<?= BASE_URL ?>/supervisor/meetings"

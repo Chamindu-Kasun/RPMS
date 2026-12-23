@@ -8,7 +8,6 @@ require_once __DIR__ . '/../layouts/header.php';
   <div class="page-head__text">
     <p class="eyebrow">Supervisor Invitation</p>
     <h1>Invite a supervisor</h1>
-    <p class="lede">Select the staff member you have already agreed your topic with.</p>
   </div>
 </div>
 
@@ -103,7 +102,7 @@ require_once __DIR__ . '/../layouts/header.php';
 
         <div class="field">
           <label for="message">Message to the supervisor (optional)</label>
-          <textarea class="textarea" id="message" name="message" maxlength="1000" placeholder="Remind them of your discussion..."></textarea>
+          <textarea class="textarea" id="message" name="message" rows="12" maxlength="1000" placeholder="Remind them of your discussion..."></textarea>
         </div>
 
         <div class="form-actions">
@@ -114,7 +113,7 @@ require_once __DIR__ . '/../layouts/header.php';
 
     <aside class="stack" aria-label="Your project">
       <section class="card card--muted" aria-labelledby="your-project-heading">
-        <h2 id="your-project-heading">Project being sent</h2>
+        <h2 id="your-project-heading">Project</h2>
         <p class="strong mb-0"><?= htmlspecialchars($project['title']) ?></p>
         <p class="meta"><?= htmlspecialchars($project['research_area']) ?></p>
         <a class="small" href="<?= BASE_URL ?>/student/project">Edit details</a>

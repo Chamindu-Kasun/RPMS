@@ -108,14 +108,17 @@ class CoordinatorController
         // Only HARD deadlines are considered research stages.
         $stageStmt = $this->db->prepare("
         SELECT
-            standard_deadline_id,
-            title,
-            description,
-            display_order,
-            schedule_percent
-        FROM standard_deadlines
-        WHERE deadline_type = 'HARD'
-        ORDER BY display_order ASC
+            sd.standard_deadline_id,
+            sm.title,
+            sm.description,
+            sd.display_order,
+            sd.schedule_percent
+        FROM standard_deadlines sd
+        INNER JOIN standard_milestones sm
+            ON sm.standard_milestone_id = sd.standard_milestone_id
+        WHERE sd.deadline_type = 'HARD'
+          AND sm.is_active = 1
+        ORDER BY sd.display_order ASC
     ");
 
         $stageStmt->execute();
@@ -744,14 +747,17 @@ class CoordinatorController
     {
         $stmt = $this->db->prepare("
         SELECT
-            standard_deadline_id,
-            title,
-            description,
-            display_order,
-            schedule_percent
-        FROM standard_deadlines
-        WHERE deadline_type = 'HARD'
-        ORDER BY display_order ASC
+            sd.standard_deadline_id,
+            sm.title,
+            sm.description,
+            sd.display_order,
+            sd.schedule_percent
+        FROM standard_deadlines sd
+        INNER JOIN standard_milestones sm
+            ON sm.standard_milestone_id = sd.standard_milestone_id
+        WHERE sd.deadline_type = 'HARD'
+          AND sm.is_active = 1
+        ORDER BY sd.display_order ASC
     ");
 
         $stmt->execute();
@@ -766,45 +772,28 @@ class CoordinatorController
      */
     private function getPublishedScheduleItems(int $periodId): array
     {
+        // The current schema stores all period-specific schedule entries in milestones.
+        // A row is treated as a deadline when its standard milestone is referenced
+        // by standard_deadlines; the milestone_id remains the canonical schedule ID.
         $stmt = $this->db->prepare("
-        SELECT
-            deadline_id AS schedule_id,
-            standard_deadline_id,
-            title,
-            description,
-            DATE(due_at) AS due_date,
-            'DEADLINE' AS source_type
-        FROM deadlines
-        WHERE period_id = ?
-          AND status = 'PUBLISHED'
-
-        UNION ALL
-
-        SELECT
-            milestone_id AS schedule_id,
-            NULL AS standard_deadline_id,
-            title,
-            description,
-            due_date,
-            'MILESTONE' AS source_type
-        FROM milestones
-        WHERE period_id = ?
-          AND status = 'PUBLISHED'
-    ");
-
-        $stmt->execute([
-            $periodId,
-            $periodId
-        ]);
-
-        $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        // Sort all published activities by due date.
-        usort($items, static function ($a, $b) {
-            return strcmp($a['due_date'], $b['due_date']);
-        });
-
-        return $items;
+            SELECT
+                m.milestone_id AS schedule_id,
+                sd.standard_deadline_id,
+                m.title,
+                m.description,
+                DATE(m.due_date) AS due_date,
+                CASE WHEN sd.standard_deadline_id IS NOT NULL
+                     THEN 'DEADLINE' ELSE 'MILESTONE' END AS source_type
+            FROM milestones m
+            LEFT JOIN standard_deadlines sd
+                ON sd.standard_milestone_id = m.standard_milestone_id
+            WHERE m.period_id = ?
+              AND m.status = 'PUBLISHED'
+              AND m.due_date IS NOT NULL
+            ORDER BY m.due_date ASC, m.milestone_id ASC
+        ");
+        $stmt->execute([$periodId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
 
@@ -1132,57 +1121,67 @@ class CoordinatorController
         );
     }
 
-/**
- * Historical coordinator dashboard.
- * Place this method inside CoordinatorController, before its final closing brace.
- */
-public function dashboardPast(): void
-{
-    $today = date('Y-m-d');
+    /**
+     * Historical coordinator dashboard.
+     * Place this method inside CoordinatorController, before its final closing brace.
+     */
+    public function dashboardPast(): void
+    {
+        $today = date('Y-m-d');
 
-    // Only periods that have ended are eligible for historical analysis.
-    $periodStmt = $this->db->prepare("
+        // Only periods that have ended are eligible for historical analysis.
+        $periodStmt = $this->db->prepare("
         SELECT period_id, name, start_date, end_date
         FROM research_periods
         WHERE is_active = 0 AND end_date < :today
         ORDER BY end_date DESC
     ");
-    $periodStmt->execute(['today' => $today]);
-    $pastPeriods = $periodStmt->fetchAll(PDO::FETCH_ASSOC);
+        $periodStmt->execute(['today' => $today]);
+        $pastPeriods = $periodStmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $availableIds = array_map(static fn($row) => (int)$row['period_id'], $pastPeriods);
-    $requestedId = filter_input(INPUT_GET, 'period_id', FILTER_VALIDATE_INT);
-    $periodId = ($requestedId && in_array((int)$requestedId, $availableIds, true))
-        ? (int)$requestedId
-        : (int)($availableIds[0] ?? 0);
+        $availableIds = array_map(static fn($row) => (int) $row['period_id'], $pastPeriods);
+        $requestedId = filter_input(INPUT_GET, 'period_id', FILTER_VALIDATE_INT);
+        $periodId = ($requestedId && in_array((int) $requestedId, $availableIds, true))
+            ? (int) $requestedId
+            : (int) ($availableIds[0] ?? 0);
 
-    $selectedPeriod = null;
-    foreach ($pastPeriods as $period) {
-        if ((int)$period['period_id'] === $periodId) {
-            $selectedPeriod = $period;
-            break;
+        $selectedPeriod = null;
+        foreach ($pastPeriods as $period) {
+            if ((int) $period['period_id'] === $periodId) {
+                $selectedPeriod = $period;
+                break;
+            }
         }
-    }
 
-    $historicalStats = [
-        'eligible_students' => 0, 'registered_students' => 0, 'registered_projects' => 0,
-        'completed_projects' => 0, 'passed_projects' => 0, 'failed_projects' => 0,
-        'withdrawn_projects' => 0, 'incomplete_projects' => 0, 'unrecorded_results' => 0,
-        'average_mark' => null, 'completion_rate' => 0, 'pass_rate' => 0,
-        'on_time_submissions' => 0, 'late_submissions' => 0, 'submission_count' => 0,
-    ];
-    $outcomeDistribution = [];
-    $yearComparison = [];
-    $milestoneAnalysis = [];
-    $submissionAnalysis = ['total' => 0, 'on_time' => 0, 'late' => 0, 'late_rate' => 0, 'approved' => 0, 'revision_requested' => 0];
-    $supervisorAnalysis = [];
-    $studentPerformance = [];
-    $attentionStudents = [];
-    $historicalInsights = [];
+        $historicalStats = [
+            'eligible_students' => 0,
+            'registered_students' => 0,
+            'registered_projects' => 0,
+            'completed_projects' => 0,
+            'passed_projects' => 0,
+            'failed_projects' => 0,
+            'withdrawn_projects' => 0,
+            'incomplete_projects' => 0,
+            'unrecorded_results' => 0,
+            'average_mark' => null,
+            'completion_rate' => 0,
+            'pass_rate' => 0,
+            'on_time_submissions' => 0,
+            'late_submissions' => 0,
+            'submission_count' => 0,
+        ];
+        $outcomeDistribution = [];
+        $yearComparison = [];
+        $milestoneAnalysis = [];
+        $submissionAnalysis = ['total' => 0, 'on_time' => 0, 'late' => 0, 'late_rate' => 0, 'approved' => 0, 'revision_requested' => 0];
+        $supervisorAnalysis = [];
+        $studentPerformance = [];
+        $attentionStudents = [];
+        $historicalInsights = [];
 
-    if ($periodId > 0) {
-        // Cohort denominator: eligible students registered for this research period.
-        $stmt = $this->db->prepare("
+        if ($periodId > 0) {
+            // Cohort denominator: eligible students registered for this research period.
+            $stmt = $this->db->prepare("
             SELECT COUNT(DISTINCT rpu.user_id)
             FROM research_period_users rpu
             INNER JOIN users u ON u.user_id = rpu.user_id
@@ -1190,11 +1189,11 @@ public function dashboardPast(): void
               AND rpu.role = 'STUDENT'
               AND rpu.is_eligible = 1
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        $historicalStats['eligible_students'] = (int)$stmt->fetchColumn();
+            $stmt->execute(['period_id' => $periodId]);
+            $historicalStats['eligible_students'] = (int) $stmt->fetchColumn();
 
-        // Project and outcome totals are aggregated separately to avoid join multiplication.
-        $stmt = $this->db->prepare("
+            // Project and outcome totals are aggregated separately to avoid join multiplication.
+            $stmt = $this->db->prepare("
             SELECT
                 COUNT(*) AS registered_projects,
                 COUNT(DISTINCT p.student_id) AS registered_students,
@@ -1210,29 +1209,30 @@ public function dashboardPast(): void
             LEFT JOIN project_results pr ON pr.project_id = p.project_id
             WHERE p.period_id = :period_id AND p.is_deleted = 0
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        $totals = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
-        foreach (['registered_projects','registered_students','completed_projects','passed_projects','failed_projects','withdrawn_projects','incomplete_projects','unrecorded_results'] as $key) {
-            $historicalStats[$key] = (int)($totals[$key] ?? 0);
-        }
-        $historicalStats['average_mark'] = $totals['average_mark'] !== null ? (float)$totals['average_mark'] : null;
-        $outcomeCount = (int)$historicalStats['passed_projects'] + (int)$historicalStats['failed_projects'] + (int)$historicalStats['withdrawn_projects'] + (int)$historicalStats['incomplete_projects'];
-        $historicalStats['completion_rate'] = $historicalStats['registered_projects'] > 0
-            ? round($historicalStats['completed_projects'] / $historicalStats['registered_projects'] * 100, 1) : 0;
-        $historicalStats['pass_rate'] = $outcomeCount > 0
-            ? round($historicalStats['passed_projects'] / $outcomeCount * 100, 1) : 0;
+            $stmt->execute(['period_id' => $periodId]);
+            $totals = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            foreach (['registered_projects', 'registered_students', 'completed_projects', 'passed_projects', 'failed_projects', 'withdrawn_projects', 'incomplete_projects', 'unrecorded_results'] as $key) {
+                $historicalStats[$key] = (int) ($totals[$key] ?? 0);
+            }
+            $historicalStats['average_mark'] = $totals['average_mark'] !== null ? (float) $totals['average_mark'] : null;
+            $outcomeCount = (int) $historicalStats['passed_projects'] + (int) $historicalStats['failed_projects'] + (int) $historicalStats['withdrawn_projects'] + (int) $historicalStats['incomplete_projects'];
+            $historicalStats['completion_rate'] = $historicalStats['registered_projects'] > 0
+                ? round($historicalStats['completed_projects'] / $historicalStats['registered_projects'] * 100, 1) : 0;
+            $historicalStats['pass_rate'] = $outcomeCount > 0
+                ? round($historicalStats['passed_projects'] / $outcomeCount * 100, 1) : 0;
 
-        foreach ([
-            'PASSED' => $historicalStats['passed_projects'],
-            'FAILED' => $historicalStats['failed_projects'],
-            'WITHDRAWN' => $historicalStats['withdrawn_projects'],
-            'INCOMPLETE' => $historicalStats['incomplete_projects'],
-        ] as $label => $value) {
-            if ((int)$value > 0) $outcomeDistribution[] = ['label' => $label, 'value' => (int)$value];
-        }
+            foreach ([
+                'PASSED' => $historicalStats['passed_projects'],
+                'FAILED' => $historicalStats['failed_projects'],
+                'WITHDRAWN' => $historicalStats['withdrawn_projects'],
+                'INCOMPLETE' => $historicalStats['incomplete_projects'],
+            ] as $label => $value) {
+                if ((int) $value > 0)
+                    $outcomeDistribution[] = ['label' => $label, 'value' => (int) $value];
+            }
 
-        // Compare all completed years using identical definitions.
-        $stmt = $this->db->prepare("
+            // Compare all completed years using identical definitions.
+            $stmt = $this->db->prepare("
             SELECT rp.period_id, rp.name AS period_name,
                    COUNT(DISTINCT p.project_id) AS registered_projects,
                    SUM(p.status = 'COMPLETED') AS completed_projects,
@@ -1245,20 +1245,20 @@ public function dashboardPast(): void
             GROUP BY rp.period_id, rp.name, rp.end_date
             ORDER BY rp.end_date ASC
         ");
-        $stmt->execute(['today' => $today]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $registered = (int)$row['registered_projects'];
-            $withResults = (int)$row['projects_with_results'];
-            $yearComparison[] = [
-                'period_name' => $row['period_name'],
-                'registered_projects' => $registered,
-                'pass_rate' => $withResults > 0 ? round((int)$row['passed_projects'] / $withResults * 100, 1) : 0,
-                'completion_rate' => $registered > 0 ? round((int)$row['completed_projects'] / $registered * 100, 1) : 0,
-            ];
-        }
+            $stmt->execute(['today' => $today]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $registered = (int) $row['registered_projects'];
+                $withResults = (int) $row['projects_with_results'];
+                $yearComparison[] = [
+                    'period_name' => $row['period_name'],
+                    'registered_projects' => $registered,
+                    'pass_rate' => $withResults > 0 ? round((int) $row['passed_projects'] / $withResults * 100, 1) : 0,
+                    'completion_rate' => $registered > 0 ? round((int) $row['completed_projects'] / $registered * 100, 1) : 0,
+                ];
+            }
 
-        // Milestone rates use only explicitly tracked project_milestones rows.
-        $stmt = $this->db->prepare("
+            // Milestone rates use only explicitly tracked project_milestones rows.
+            $stmt = $this->db->prepare("
             SELECT m.milestone_id, m.title AS milestone_name,
                    COUNT(pm.project_id) AS tracked,
                    SUM(pm.status = 'COMPLETED') AS completed,
@@ -1271,20 +1271,22 @@ public function dashboardPast(): void
             GROUP BY m.milestone_id, m.title
             ORDER BY m.due_date ASC, m.milestone_id ASC
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $tracked = (int)$row['tracked'];
-            $completed = (int)$row['completed'];
-            $milestoneAnalysis[] = [
-                'milestone_name' => $row['milestone_name'], 'tracked' => $tracked,
-                'completed' => $completed, 'in_progress' => (int)$row['in_progress'],
-                'pending' => (int)$row['pending'],
-                'completion_rate' => $tracked > 0 ? round($completed / $tracked * 100, 1) : 0,
-            ];
-        }
+            $stmt->execute(['period_id' => $periodId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $tracked = (int) $row['tracked'];
+                $completed = (int) $row['completed'];
+                $milestoneAnalysis[] = [
+                    'milestone_name' => $row['milestone_name'],
+                    'tracked' => $tracked,
+                    'completed' => $completed,
+                    'in_progress' => (int) $row['in_progress'],
+                    'pending' => (int) $row['pending'],
+                    'completion_rate' => $tracked > 0 ? round($completed / $tracked * 100, 1) : 0,
+                ];
+            }
 
-        // Count distinct submission records; punctuality is measured at submitted-version level.
-        $stmt = $this->db->prepare("
+            // Count distinct submission records; punctuality is measured at submitted-version level.
+            $stmt = $this->db->prepare("
             SELECT COUNT(DISTINCT s.submission_id) AS total,
                    SUM(CASE WHEN sv.submitted_at IS NOT NULL AND sv.is_late = 0 THEN 1 ELSE 0 END) AS on_time,
                    SUM(CASE WHEN sv.submitted_at IS NOT NULL AND sv.is_late = 1 THEN 1 ELSE 0 END) AS late,
@@ -1295,21 +1297,21 @@ public function dashboardPast(): void
             LEFT JOIN submission_versions sv ON sv.submission_id = s.submission_id
             WHERE p.period_id = :period_id AND p.is_deleted = 0
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        $submissionRow = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
-        $submissionAnalysis['total'] = (int)($submissionRow['total'] ?? 0);
-        $submissionAnalysis['on_time'] = (int)($submissionRow['on_time'] ?? 0);
-        $submissionAnalysis['late'] = (int)($submissionRow['late'] ?? 0);
-        $submissionAnalysis['approved'] = (int)($submissionRow['approved'] ?? 0);
-        $submissionAnalysis['revision_requested'] = (int)($submissionRow['revision_requested'] ?? 0);
-        $submittedVersions = $submissionAnalysis['on_time'] + $submissionAnalysis['late'];
-        $submissionAnalysis['late_rate'] = $submittedVersions > 0 ? round($submissionAnalysis['late'] / $submittedVersions * 100, 1) : 0;
-        $historicalStats['submission_count'] = $submissionAnalysis['total'];
-        $historicalStats['on_time_submissions'] = $submissionAnalysis['on_time'];
-        $historicalStats['late_submissions'] = $submissionAnalysis['late'];
+            $stmt->execute(['period_id' => $periodId]);
+            $submissionRow = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            $submissionAnalysis['total'] = (int) ($submissionRow['total'] ?? 0);
+            $submissionAnalysis['on_time'] = (int) ($submissionRow['on_time'] ?? 0);
+            $submissionAnalysis['late'] = (int) ($submissionRow['late'] ?? 0);
+            $submissionAnalysis['approved'] = (int) ($submissionRow['approved'] ?? 0);
+            $submissionAnalysis['revision_requested'] = (int) ($submissionRow['revision_requested'] ?? 0);
+            $submittedVersions = $submissionAnalysis['on_time'] + $submissionAnalysis['late'];
+            $submissionAnalysis['late_rate'] = $submittedVersions > 0 ? round($submissionAnalysis['late'] / $submittedVersions * 100, 1) : 0;
+            $historicalStats['submission_count'] = $submissionAnalysis['total'];
+            $historicalStats['on_time_submissions'] = $submissionAnalysis['on_time'];
+            $historicalStats['late_submissions'] = $submissionAnalysis['late'];
 
-        // Supervisor outcomes. Unassigned projects are excluded from named supervisor rows.
-        $stmt = $this->db->prepare("
+            // Supervisor outcomes. Unassigned projects are excluded from named supervisor rows.
+            $stmt = $this->db->prepare("
             SELECT u.full_name AS supervisor_name,
                    COUNT(p.project_id) AS allocated,
                    SUM(pr.outcome = 'PASSED') AS passed,
@@ -1324,20 +1326,22 @@ public function dashboardPast(): void
             GROUP BY u.user_id, u.full_name
             ORDER BY allocated DESC, u.full_name ASC
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $denominator = (int)$row['projects_with_results'];
-            $supervisorAnalysis[] = [
-                'supervisor_name' => $row['supervisor_name'], 'allocated' => (int)$row['allocated'],
-                'passed' => (int)$row['passed'], 'failed' => (int)$row['failed'],
-                'withdrawn' => (int)$row['withdrawn'],
-                'average_mark' => $row['average_mark'] !== null ? (float)$row['average_mark'] : null,
-                'pass_rate' => $denominator > 0 ? round((int)$row['passed'] / $denominator * 100, 1) : 0,
-            ];
-        }
+            $stmt->execute(['period_id' => $periodId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $denominator = (int) $row['projects_with_results'];
+                $supervisorAnalysis[] = [
+                    'supervisor_name' => $row['supervisor_name'],
+                    'allocated' => (int) $row['allocated'],
+                    'passed' => (int) $row['passed'],
+                    'failed' => (int) $row['failed'],
+                    'withdrawn' => (int) $row['withdrawn'],
+                    'average_mark' => $row['average_mark'] !== null ? (float) $row['average_mark'] : null,
+                    'pass_rate' => $denominator > 0 ? round((int) $row['passed'] / $denominator * 100, 1) : 0,
+                ];
+            }
 
-        // Student-level register, one row per non-deleted project.
-        $stmt = $this->db->prepare("
+            // Student-level register, one row per non-deleted project.
+            $stmt = $this->db->prepare("
             SELECT p.project_id, u.full_name AS student_name, u.registration_no,
                    p.title AS project_title, p.status AS project_status,
                    COALESCE(sup.full_name, 'Not assigned') AS supervisor_name,
@@ -1349,56 +1353,60 @@ public function dashboardPast(): void
             WHERE p.period_id = :period_id AND p.is_deleted = 0
             ORDER BY u.full_name ASC
         ");
-        $stmt->execute(['period_id' => $periodId]);
-        $studentPerformance = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $stmt->execute(['period_id' => $periodId]);
+            $studentPerformance = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        foreach ($studentPerformance as $student) {
-            $outcome = $student['outcome'] ?: 'NO RESULT';
-            $reason = null;
-            if ($outcome === 'FAILED') $reason = 'Recorded failed outcome; review assessment feedback and support history.';
-            elseif ($outcome === 'INCOMPLETE') $reason = 'Research outcome recorded as incomplete.';
-            elseif ($outcome === 'WITHDRAWN') $reason = 'Project was withdrawn; review the recorded withdrawal context.';
-            elseif ($outcome === 'NO RESULT') $reason = 'No final outcome is recorded for this project.';
-            if ($reason !== null) {
-                $attentionStudents[] = [
-                    'student_name' => $student['student_name'],
-                    'registration_no' => $student['registration_no'],
-                    'project_title' => $student['project_title'],
-                    'supervisor_name' => $student['supervisor_name'],
-                    'outcome' => $outcome,
-                    'review_reason' => $reason,
-                ];
+            foreach ($studentPerformance as $student) {
+                $outcome = $student['outcome'] ?: 'NO RESULT';
+                $reason = null;
+                if ($outcome === 'FAILED')
+                    $reason = 'Recorded failed outcome; review assessment feedback and support history.';
+                elseif ($outcome === 'INCOMPLETE')
+                    $reason = 'Research outcome recorded as incomplete.';
+                elseif ($outcome === 'WITHDRAWN')
+                    $reason = 'Project was withdrawn; review the recorded withdrawal context.';
+                elseif ($outcome === 'NO RESULT')
+                    $reason = 'No final outcome is recorded for this project.';
+                if ($reason !== null) {
+                    $attentionStudents[] = [
+                        'student_name' => $student['student_name'],
+                        'registration_no' => $student['registration_no'],
+                        'project_title' => $student['project_title'],
+                        'supervisor_name' => $student['supervisor_name'],
+                        'outcome' => $outcome,
+                        'review_reason' => $reason,
+                    ];
+                }
             }
-        }
 
-        // Evidence-led observations. Thresholds are descriptive prompts, not student grades.
-        if ($historicalStats['registered_projects'] > 0) {
-            if ($historicalStats['completion_rate'] < 70) {
-                $historicalInsights[] = ['type' => 'warning', 'title' => 'Low project completion', 'description' => 'Only ' . $historicalStats['completion_rate'] . '% of registered projects have COMPLETED status.', 'action' => 'Review project closure processes and identify where students stopped progressing.'];
+            // Evidence-led observations. Thresholds are descriptive prompts, not student grades.
+            if ($historicalStats['registered_projects'] > 0) {
+                if ($historicalStats['completion_rate'] < 70) {
+                    $historicalInsights[] = ['type' => 'warning', 'title' => 'Low project completion', 'description' => 'Only ' . $historicalStats['completion_rate'] . '% of registered projects have COMPLETED status.', 'action' => 'Review project closure processes and identify where students stopped progressing.'];
+                } else {
+                    $historicalInsights[] = ['type' => 'positive', 'title' => 'Project completion', 'description' => $historicalStats['completion_rate'] . '% of registered projects reached COMPLETED status.', 'action' => 'Compare the milestone and supervision practices used in this cohort with other years.'];
+                }
+                if ($outcomeCount > 0 && $historicalStats['pass_rate'] < 60) {
+                    $historicalInsights[] = ['type' => 'warning', 'title' => 'Pass rate needs attention', 'description' => 'The pass rate among recorded outcomes is ' . $historicalStats['pass_rate'] . '%.', 'action' => 'Review assessment feedback, proposal preparation and progress support.'];
+                }
+                if ($historicalStats['unrecorded_results'] > 0) {
+                    $historicalInsights[] = ['type' => 'neutral', 'title' => 'Outcome coverage gap', 'description' => $historicalStats['unrecorded_results'] . ' registered projects have no result record.', 'action' => 'Confirm whether these projects are awaiting assessment or require result entry.'];
+                }
+            }
+            if ($milestoneAnalysis) {
+                usort($milestoneAnalysis, static fn($a, $b) => $a['completion_rate'] <=> $b['completion_rate']);
+                $weakest = $milestoneAnalysis[0];
+                $historicalInsights[] = ['type' => $weakest['completion_rate'] < 50 ? 'warning' : 'neutral', 'title' => 'Lowest-completion milestone', 'description' => $weakest['milestone_name'] . ' has a completion rate of ' . $weakest['completion_rate'] . '% across explicitly tracked projects.', 'action' => 'Review the milestone instructions, timing and student support available at this stage.'];
             } else {
-                $historicalInsights[] = ['type' => 'positive', 'title' => 'Project completion', 'description' => $historicalStats['completion_rate'] . '% of registered projects reached COMPLETED status.', 'action' => 'Compare the milestone and supervision practices used in this cohort with other years.'];
+                $historicalInsights[] = ['type' => 'neutral', 'title' => 'Milestone evidence is limited', 'description' => 'No published milestone has matching project_milestones tracking records for this cohort.', 'action' => 'Review historical milestone tracking coverage before drawing conclusions.'];
             }
-            if ($outcomeCount > 0 && $historicalStats['pass_rate'] < 60) {
-                $historicalInsights[] = ['type' => 'warning', 'title' => 'Pass rate needs attention', 'description' => 'The pass rate among recorded outcomes is ' . $historicalStats['pass_rate'] . '%.', 'action' => 'Review assessment feedback, proposal preparation and progress support.'];
-            }
-            if ($historicalStats['unrecorded_results'] > 0) {
-                $historicalInsights[] = ['type' => 'neutral', 'title' => 'Outcome coverage gap', 'description' => $historicalStats['unrecorded_results'] . ' registered projects have no result record.', 'action' => 'Confirm whether these projects are awaiting assessment or require result entry.'];
+            if ($submittedVersions > 0 && $submissionAnalysis['late_rate'] >= 25) {
+                $historicalInsights[] = ['type' => 'warning', 'title' => 'Submission punctuality', 'description' => $submissionAnalysis['late_rate'] . '% of submitted versions were marked late.', 'action' => 'Review deadline scheduling, reminder practices and the stages with repeated late submissions.'];
             }
         }
-        if ($milestoneAnalysis) {
-            usort($milestoneAnalysis, static fn($a, $b) => $a['completion_rate'] <=> $b['completion_rate']);
-            $weakest = $milestoneAnalysis[0];
-            $historicalInsights[] = ['type' => $weakest['completion_rate'] < 50 ? 'warning' : 'neutral', 'title' => 'Lowest-completion milestone', 'description' => $weakest['milestone_name'] . ' has a completion rate of ' . $weakest['completion_rate'] . '% across explicitly tracked projects.', 'action' => 'Review the milestone instructions, timing and student support available at this stage.'];
-        } else {
-            $historicalInsights[] = ['type' => 'neutral', 'title' => 'Milestone evidence is limited', 'description' => 'No published milestone has matching project_milestones tracking records for this cohort.', 'action' => 'Review historical milestone tracking coverage before drawing conclusions.'];
-        }
-        if ($submittedVersions > 0 && $submissionAnalysis['late_rate'] >= 25) {
-            $historicalInsights[] = ['type' => 'warning', 'title' => 'Submission punctuality', 'description' => $submissionAnalysis['late_rate'] . '% of submitted versions were marked late.', 'action' => 'Review deadline scheduling, reminder practices and the stages with repeated late submissions.'];
-        }
-    }
 
-    require __DIR__ . '/../Views/coordinator/dashboard-past.php';
-}
+        require __DIR__ . '/../Views/coordinator/dashboard-past.php';
+    }
 
 
     public function projects()
@@ -2216,16 +2224,12 @@ public function dashboardPast(): void
                     if ($datesChanged) {
 
                         $scheduleCountStmt = $this->db->prepare("
-                    SELECT
-                        (SELECT COUNT(*)
-                         FROM deadlines
-                         WHERE period_id = ?) +
-                        (SELECT COUNT(*)
-                         FROM milestones
-                         WHERE period_id = ?) AS total_records
+                    SELECT COUNT(*) AS total_records
+                    FROM milestones
+                    WHERE period_id = ?
                 ");
 
-                        $scheduleCountStmt->execute([$periodId, $periodId]);
+                        $scheduleCountStmt->execute([$periodId]);
 
                         $scheduleCount = (int) $scheduleCountStmt->fetchColumn();
 
@@ -2377,11 +2381,14 @@ public function dashboardPast(): void
             $activePeriodId = (int) $activePeriod['period_id'];
 
             $stmt = $this->db->prepare("
-        SELECT COUNT(*)
-        FROM deadlines
-        WHERE period_id = ?
-    ");
-
+                SELECT COUNT(*)
+                FROM milestones m
+                WHERE m.period_id = ?
+                  AND EXISTS (
+                      SELECT 1 FROM standard_deadlines sd
+                      WHERE sd.standard_milestone_id = m.standard_milestone_id
+                  )
+            ");
             $stmt->execute([$activePeriodId]);
             $stats['deadlines'] = (int) $stmt->fetchColumn();
 
@@ -2423,112 +2430,6 @@ public function dashboardPast(): void
         require_once __DIR__ . '/../Views/coordinator/research-period.php';
     }
 
-
-    public function deadlines()
-    {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
-                Session::setFlash('error', 'Invalid session.');
-                header('Location: ' . BASE_URL . '/coordinator/deadlines');
-                exit;
-            }
-
-            $action = $_POST['action'] ?? 'create';
-
-            if ($action === 'toggle_status') {
-                $deadlineId = (int) ($_POST['deadline_id'] ?? 0);
-                $newStatus = $_POST['status'] ?? 'DRAFT';
-
-                // FIX: validate status against known values so the schedule
-                // publish logic can't be broken by an arbitrary string.
-                if ($deadlineId <= 0 || !in_array($newStatus, ['DRAFT', 'PUBLISHED'], true)) {
-                    Session::setFlash('error', 'Invalid deadline status update.');
-                    header('Location: ' . BASE_URL . '/coordinator/deadlines');
-                    exit;
-                }
-
-                $stmt = $this->db->prepare("UPDATE deadlines SET status = ? WHERE deadline_id = ?");
-                $stmt->execute([$newStatus, $deadlineId]);
-                Session::setFlash('success', 'Deadline status updated.');
-                header('Location: ' . BASE_URL . '/coordinator/deadlines');
-                exit;
-            }
-
-            $deadlineId = (int) ($_POST['deadline_id'] ?? 0);
-            $title = trim($_POST['title'] ?? '');
-            $dueDate = $_POST['due_date'] ?? '';
-            $dueTime = $_POST['due_time'] ?? '23:59';
-            $description = trim($_POST['description'] ?? '');
-            $deadlineType = $_POST['deadline_type'] ?? 'SOFT';
-            $status = $_POST['status'] ?? 'DRAFT';
-            $dueAt = $dueDate . ' ' . $dueTime . ':00';
-
-            $activePeriodStmt = $this->db->query("SELECT period_id FROM research_periods WHERE is_active = 1 LIMIT 1");
-            $periodId = $activePeriodStmt->fetchColumn();
-
-            if (empty($title) || empty($dueDate) || !$periodId) {
-                Session::setFlash('error', 'All fields are required, and a research period must be active.');
-                header('Location: ' . BASE_URL . '/coordinator/deadlines');
-                exit;
-            }
-
-            // Duplicate check using title
-            $checkSql = "SELECT COUNT(*) FROM deadlines WHERE period_id = ? AND title = ?";
-            $checkParams = [$periodId, $title];
-            if ($action === 'edit' && $deadlineId > 0) {
-                $checkSql .= " AND deadline_id != ?";
-                $checkParams[] = $deadlineId;
-            }
-            $checkStmt = $this->db->prepare($checkSql);
-            $checkStmt->execute($checkParams);
-            if ($checkStmt->fetchColumn() > 0) {
-                Session::setFlash('error', 'This deadline is already defined for this period.');
-                header('Location: ' . BASE_URL . '/coordinator/deadlines');
-                exit;
-            }
-
-            if ($action === 'edit' && $deadlineId > 0) {
-                $stmt = $this->db->prepare("
-                    UPDATE deadlines SET title = ?, due_at = ?, description = ?, deadline_type = ?, status = ? WHERE deadline_id = ?
-                ");
-                $stmt->execute([$title, $dueAt, $description, $deadlineType, $status, $deadlineId]);
-                Session::setFlash('success', 'Deadline updated.');
-            } else {
-                $stmt = $this->db->prepare("
-                    INSERT INTO deadlines (period_id, title, due_at, description, deadline_type, status, created_by) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ");
-                $stmt->execute([$periodId, $title, $dueAt, $description, $deadlineType, $status, $_SESSION['user_id']]);
-                Session::setFlash('success', 'Deadline created.');
-            }
-
-            header('Location: ' . BASE_URL . '/coordinator/deadlines');
-            exit;
-        }
-
-        $activePeriodStmt = $this->db->query("SELECT * FROM research_periods WHERE is_active = 1 LIMIT 1");
-        $activePeriod = $activePeriodStmt->fetch();
-        $periodId = $activePeriod['period_id'] ?? 0;
-
-        $stmt = $this->db->prepare("SELECT * FROM deadlines WHERE period_id = ? ORDER BY due_at ASC");
-        $stmt->execute([$periodId]);
-        $deadlines = $stmt->fetchAll();
-
-        // Fetch the standard deadlines from the reference table
-        $stdStmt = $this->db->query("SELECT * FROM standard_deadlines ORDER BY display_order ASC");
-        $standardDeadlines = $stdStmt->fetchAll();
-
-
-        $existingTitles = array_column($deadlines, 'title');
-        $standardTitles = array_column($standardDeadlines, 'title');
-        $availableTitles = array_values(array_diff($standardTitles, $existingTitles));
-        $availableDeadlines = array_values(array_filter($standardDeadlines, function ($std) use ($availableTitles) {
-            return in_array($std['title'], $availableTitles);
-        }));
-        $allDeadlinesAdded = empty($availableDeadlines);
-
-        require_once __DIR__ . '/../Views/coordinator/deadlines.php';
-    }
 
     public function guidelines()
     {
@@ -2709,214 +2610,936 @@ public function dashboardPast(): void
 
 
 
-    public function milestones()
+    public function milestones(): void
     {
-        // --- HANDLE FORM SUBMISSIONS ---
+        /*
+         * HANDLE POST REQUESTS
+         */
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
+            // Validate CSRF token.
             if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
                 Session::setFlash('error', 'Invalid session.');
                 header('Location: ' . BASE_URL . '/coordinator/milestones');
                 exit;
             }
 
-            $action = $_POST['action'] ?? 'create';
-            $milestoneId = (int) ($_POST['milestone_id'] ?? 0);
-            $title = trim($_POST['title'] ?? '');
-            $dueDate = $_POST['due_date'] ?? '';
-            $description = trim($_POST['description'] ?? '');
-            $evaluator = $_POST['evaluator'] ?? 'SUPERVISOR';
-            $isMandatory = isset($_POST['is_mandatory']) ? 1 : 0;
+            $action = $_POST['action'] ?? '';
 
-            // Get active research period
-            $activePeriodStmt = $this->db->query("
-            SELECT period_id
-            FROM research_periods
-            WHERE is_active = 1
-            LIMIT 1
-        ");
-            $periodId = $activePeriodStmt->fetchColumn();
-
-            if (!$periodId) {
-                Session::setFlash('error', 'There is no active research period. Set one first.');
-                header('Location: ' . BASE_URL . '/coordinator/research-period');
-                exit;
+            // Delete milestone.
+            if ($action === 'delete') {
+                $this->deleteMilestone();
+                return;
             }
 
-            if (empty($title) || empty($dueDate)) {
-                Session::setFlash('error', 'Milestone and due date are required.');
-                header('Location: ' . BASE_URL . '/coordinator/milestones');
-                exit;
+            // Generate standard milestones.
+            if ($action === 'generate') {
+                $this->generateMilestones();
+                return;
             }
 
-            if (!in_array($evaluator, ['SUPERVISOR', 'PANEL'], true)) {
-                Session::setFlash('error', 'Invalid evaluator selected.');
-                header('Location: ' . BASE_URL . '/coordinator/milestones');
-                exit;
-            }
+            try {
 
-            // Check whether this milestone already exists in this period.
-            $checkSql = "
-            SELECT COUNT(*)
-            FROM milestones
-            WHERE period_id = ?
-              AND title = ?
-        ";
-            $checkParams = [$periodId, $title];
-
-            if ($action === 'edit' && $milestoneId > 0) {
-                $checkSql .= " AND milestone_id != ?";
-                $checkParams[] = $milestoneId;
-            }
-
-            $checkStmt = $this->db->prepare($checkSql);
-            $checkStmt->execute($checkParams);
-
-            if ($checkStmt->fetchColumn() > 0) {
-                Session::setFlash('error', 'This milestone is already defined for this research period.');
-                header('Location: ' . BASE_URL . '/coordinator/milestones');
-                exit;
-            }
-
-            // --- UPDATE EXISTING MILESTONE ---
-            if ($action === 'edit' && $milestoneId > 0) {
-
-                $stmt = $this->db->prepare("
-                UPDATE milestones
-                SET title = ?,
-                    due_date = ?,
-                    description = ?,
-                    evaluator = ?,
-                    is_mandatory = ?
-                WHERE milestone_id = ?
-                  AND period_id = ?
+                /*
+                 * GET ACTIVE RESEARCH PERIOD
+                 */
+                $periodStmt = $this->db->query("
+                SELECT period_id, start_date, end_date
+                FROM research_periods
+                WHERE is_active = 1
+                LIMIT 1
             ");
 
-                $stmt->execute([
-                    $title,
-                    $dueDate,
-                    $description,
-                    $evaluator,
-                    $isMandatory,
-                    $milestoneId,
-                    $periodId
-                ]);
+                $period = $periodStmt->fetch(PDO::FETCH_ASSOC);
 
-                Session::setFlash('success', 'Milestone updated.');
-            } else {
+                if (!$period) {
+                    throw new RuntimeException(
+                        'There is no active research period.'
+                    );
+                }
 
-                // --- CREATE NEW MILESTONE ---
-                $stmt = $this->db->prepare("
-                INSERT INTO milestones (
-                    period_id,
-                    title,
-                    due_date,
-                    description,
-                    evaluator,
-                    is_mandatory,
-                    created_by
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ");
+                $periodId = (int) $period['period_id'];
 
-                $stmt->execute([
-                    $periodId,
-                    $title,
-                    $dueDate,
-                    $description,
-                    $evaluator,
-                    $isMandatory,
-                    $_SESSION['user_id']
-                ]);
+                $milestoneId = (int) (
+                    $_POST['milestone_id'] ?? 0
+                );
 
-                $newMilestoneId = $this->db->lastInsertId();
+                /*
+                 * GET FORM DATA
+                 */
+                $title = trim($_POST['title'] ?? '');
+                $dueDate = trim($_POST['due_date'] ?? '');
+                $description = trim($_POST['description'] ?? '');
+                $evaluator = $_POST['evaluator'] ?? '';
 
-                // Assign the milestone to all current projects in this period.
-                $this->db->prepare("
-                INSERT INTO project_milestones (
-                    project_id,
-                    milestone_id,
-                    status
-                )
-                SELECT
-                    project_id,
-                    ?,
-                    'PENDING'
-                FROM projects
+                $isMandatory = isset($_POST['is_mandatory']) ? 1 : 0;
+
+                /*
+                 * VALIDATE TITLE
+                 */
+                if ($title === '' || mb_strlen($title) > 150) {
+                    throw new InvalidArgumentException(
+                        'Milestone title is required and cannot exceed 150 characters.'
+                    );
+                }
+
+                /*
+                 * VALIDATE DESCRIPTION
+                 */
+                if (mb_strlen($description) > 1000) {
+                    throw new InvalidArgumentException(
+                        'Description cannot exceed 1,000 characters.'
+                    );
+                }
+
+                /*
+                 * VALIDATE EVALUATOR
+                 */
+                if (
+                    !in_array(
+                        $evaluator,
+                        ['SUPERVISOR', 'PANEL'],
+                        true
+                    )
+                ) {
+                    throw new InvalidArgumentException(
+                        'Invalid evaluator selected.'
+                    );
+                }
+
+                /*
+                 * VALIDATE DATE FORMAT
+                 */
+                $date = DateTimeImmutable::createFromFormat(
+                    '!Y-m-d',
+                    $dueDate
+                );
+
+                $dateErrors = DateTimeImmutable::getLastErrors();
+
+                if (
+                    !$date ||
+                    (
+                        $dateErrors !== false &&
+                        (
+                            $dateErrors['warning_count'] > 0 ||
+                            $dateErrors['error_count'] > 0
+                        )
+                    ) ||
+                    $date->format('Y-m-d') !== $dueDate
+                ) {
+                    throw new InvalidArgumentException(
+                        'Please enter a valid due date.'
+                    );
+                }
+
+                /*
+                 * VALIDATE RESEARCH PERIOD BOUNDARIES
+                 */
+                if (
+                    $dueDate < $period['start_date'] ||
+                    $dueDate > $period['end_date']
+                ) {
+                    throw new InvalidArgumentException(
+                        'The milestone due date must be between ' .
+                        date('d M Y', strtotime($period['start_date'])) .
+                        ' and ' .
+                        date('d M Y', strtotime($period['end_date'])) .
+                        '.'
+                    );
+                }
+
+                /*
+                 * VALIDATE ACTION
+                 */
+                if (!in_array($action, ['create', 'edit'], true)) {
+                    throw new InvalidArgumentException(
+                        'Invalid milestone action.'
+                    );
+                }
+
+                if ($action === 'edit' && $milestoneId <= 0) {
+                    throw new InvalidArgumentException(
+                        'Invalid milestone selected.'
+                    );
+                }
+
+                /*
+                 * CHECK MILESTONE OWNERSHIP
+                 */
+                if ($action === 'edit') {
+
+                    $ownershipStmt = $this->db->prepare("
+                    SELECT milestone_id
+                    FROM milestones
+                    WHERE milestone_id = ?
+                      AND period_id = ?
+                ");
+
+                    $ownershipStmt->execute([
+                        $milestoneId,
+                        $periodId
+                    ]);
+
+                    if (!$ownershipStmt->fetchColumn()) {
+                        throw new RuntimeException(
+                            'The selected milestone does not belong to the active research period.'
+                        );
+                    }
+                }
+
+                /*
+                 * PREVENT DUPLICATE MILESTONE TITLES
+                 */
+                $duplicateSql = "
+                SELECT COUNT(*)
+                FROM milestones
                 WHERE period_id = ?
-                  AND is_deleted = 0
-            ")->execute([$newMilestoneId, $periodId]);
+                  AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+            ";
 
-                Session::setFlash('success', 'Milestone created and assigned to all current projects.');
+                $duplicateParams = [
+                    $periodId,
+                    $title
+                ];
+
+                if ($action === 'edit') {
+                    $duplicateSql .= " AND milestone_id != ?";
+                    $duplicateParams[] = $milestoneId;
+                }
+
+                $duplicateStmt = $this->db->prepare($duplicateSql);
+
+                $duplicateStmt->execute($duplicateParams);
+
+                if ((int) $duplicateStmt->fetchColumn() > 0) {
+                    throw new InvalidArgumentException(
+                        'A milestone with this title already exists in this research period.'
+                    );
+                }
+
+                /*
+                 * EDIT EXISTING MILESTONE
+                 */
+                if ($action === 'edit') {
+
+                    $stmt = $this->db->prepare("
+                    UPDATE milestones
+                    SET
+                        title = ?,
+                        due_date = ?,
+                        description = ?,
+                        evaluator = ?,
+                        is_mandatory = ?
+                    WHERE milestone_id = ?
+                      AND period_id = ?
+                ");
+
+                    $stmt->execute([
+                        $title,
+                        $dueDate,
+                        $description,
+                        $evaluator,
+                        $isMandatory,
+                        $milestoneId,
+                        $periodId
+                    ]);
+
+                    Session::setFlash(
+                        'success',
+                        'Milestone updated successfully.'
+                    );
+
+                } else {
+
+                    /*
+                     * CREATE NEW MILESTONE
+                     */
+                    $this->db->beginTransaction();
+
+                    /*
+                     * MATCH STANDARD MILESTONE TEMPLATE
+                     */
+                    $standardStmt = $this->db->prepare("
+                    SELECT
+                        sm.standard_milestone_id,
+                        sd.deadline_type,
+                        sd.schedule_percent
+                    FROM standard_milestones sm
+                    LEFT JOIN standard_deadlines sd
+                        ON sd.standard_milestone_id =
+                           sm.standard_milestone_id
+                    WHERE LOWER(TRIM(sm.title)) =
+                          LOWER(TRIM(?))
+                      AND sm.is_active = 1
+                    LIMIT 1
+                ");
+
+                    $standardStmt->execute([$title]);
+
+                    $standard = $standardStmt->fetch(PDO::FETCH_ASSOC);
+
+                    $standardMilestoneId = null;
+
+                    /*
+                     * CUSTOM MILESTONES
+                     *
+                     * Custom milestones have no standard template.
+                     * Their mandatory status comes from the form.
+                     */
+                    if ($standard) {
+
+                        $standardMilestoneId = (int) 
+                            $standard['standard_milestone_id'];
+
+                        /*
+                         * HARD = Mandatory
+                         * SOFT = Optional
+                         * NULL = Optional
+                         */
+                        $isMandatory = (
+                            $standard['deadline_type'] === 'HARD'
+                        ) ? 1 : 0;
+                    }
+
+                    /*
+                     * INSERT MILESTONE
+                     */
+                    $stmt = $this->db->prepare("
+                    INSERT INTO milestones (
+                        period_id,
+                        standard_milestone_id,
+                        title,
+                        due_date,
+                        description,
+                        evaluator,
+                        is_mandatory,
+                        created_by,
+                        status
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
+                ");
+
+                    $stmt->execute([
+                        $periodId,
+                        $standardMilestoneId,
+                        $title,
+                        $dueDate,
+                        $description,
+                        $evaluator,
+                        $isMandatory,
+                        $_SESSION['user_id']
+                    ]);
+
+                    $newMilestoneId = (int) $this->db->lastInsertId();
+
+                    if ($newMilestoneId <= 0) {
+                        throw new RuntimeException(
+                            'Milestone creation failed.'
+                        );
+                    }
+
+                    /*
+                     * ASSIGN MILESTONE TO EXISTING PROJECTS
+                     */
+                    $assignStmt = $this->db->prepare("
+                    INSERT INTO project_milestones (
+                        project_id,
+                        milestone_id,
+                        status
+                    )
+                    SELECT
+                        project_id,
+                        ?,
+                        'PENDING'
+                    FROM projects
+                    WHERE period_id = ?
+                      AND is_deleted = 0
+                ");
+
+                    $assignStmt->execute([
+                        $newMilestoneId,
+                        $periodId
+                    ]);
+
+                    /*
+                     * COMMIT TRANSACTION
+                     */
+                    $this->db->commit();
+
+                    Session::setFlash(
+                        'success',
+                        'Milestone created and assigned to existing projects.'
+                    );
+                }
+
+            } catch (Throwable $e) {
+
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+
+                Session::setFlash(
+                    'error',
+                    $e->getMessage()
+                );
             }
 
             header('Location: ' . BASE_URL . '/coordinator/milestones');
             exit;
         }
 
-        // --- FETCH DATA FOR THE VIEW ---
 
-        $activePeriodStmt = $this->db->query("
+        /*
+         * HANDLE GET REQUEST
+         */
+
+        // Load active research period.
+        $periodStmt = $this->db->query("
         SELECT *
         FROM research_periods
         WHERE is_active = 1
         LIMIT 1
     ");
-        $activePeriod = $activePeriodStmt->fetch();
-        $periodId = $activePeriod['period_id'] ?? 0;
 
-        // Fetch milestones already assigned to the active period.
-        $stmt = $this->db->prepare("
-        SELECT m.*,
-               (
-                   SELECT COUNT(*)
-                   FROM project_milestones pm
-                   WHERE pm.milestone_id = m.milestone_id
-                     AND pm.status = 'COMPLETED'
-               ) AS completed_count,
-               (
-                   SELECT COUNT(*)
-                   FROM project_milestones pm
-                   JOIN projects p ON pm.project_id = p.project_id
-                   WHERE pm.milestone_id = m.milestone_id
-                     AND p.period_id = ?
-                     AND p.is_deleted = 0
-               ) AS total_projects
-        FROM milestones m
-        WHERE m.period_id = ?
-        ORDER BY m.due_date ASC
-    ");
-        $stmt->execute([$periodId, $periodId]);
-        $milestones = $stmt->fetchAll();
+        $activePeriod = $periodStmt->fetch(PDO::FETCH_ASSOC);
 
-        // Fetch standard milestone definitions.
-        $stdStmt = $this->db->query("
-        SELECT *
-        FROM standard_milestones
-        WHERE is_active = 1
-        ORDER BY sequence_no ASC
-    ");
-        $standardMilestones = $stdStmt->fetchAll();
+        $periodId = (int) ($activePeriod['period_id'] ?? 0);
 
-        // Identify titles already used in this research period.
-        $existingTitles = array_column($milestones, 'title');
+        $milestones = [];
+        $standardMilestones = [];
 
-        // Identify standard milestones that are still available.
-        $availableTitles = array_values(array_diff(
-            array_column($standardMilestones, 'title'),
-            $existingTitles
-        ));
+        if ($periodId > 0) {
 
-        $availableMilestones = array_values(array_filter(
-            $standardMilestones,
-            function ($standard) use ($availableTitles) {
-                return in_array($standard['title'], $availableTitles, true);
-            }
-        ));
+            /*
+             * LOAD MILESTONES AND PROJECT PROGRESS
+             */
+            $stmt = $this->db->prepare("
+            SELECT
+                m.*,
+
+                (
+                    SELECT COUNT(*)
+                    FROM project_milestones pm
+                    JOIN projects p
+                        ON p.project_id = pm.project_id
+                    WHERE pm.milestone_id = m.milestone_id
+                      AND pm.status = 'COMPLETED'
+                      AND p.is_deleted = 0
+                ) AS completed_count,
+
+                (
+                    SELECT COUNT(*)
+                    FROM project_milestones pm
+                    JOIN projects p
+                        ON p.project_id = pm.project_id
+                    WHERE pm.milestone_id = m.milestone_id
+                      AND p.period_id = ?
+                      AND p.is_deleted = 0
+                ) AS total_projects
+
+            FROM milestones m
+            WHERE m.period_id = ?
+            ORDER BY m.due_date ASC, m.milestone_id ASC
+        ");
+
+            $stmt->execute([
+                $periodId,
+                $periodId
+            ]);
+
+            $milestones = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+
+            /*
+             * LOAD STANDARD MILESTONE TEMPLATES
+             */
+            $stdStmt = $this->db->query("
+            SELECT *
+            FROM standard_milestones
+            WHERE is_active = 1
+            ORDER BY sequence_no ASC
+        ");
+
+            $standardMilestones = $stdStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+
+        /*
+         * IDENTIFY ALREADY CREATED STANDARD MILESTONES
+         */
+        $existingTitles = array_map(
+            'strtolower',
+            array_column($milestones, 'title')
+        );
+
+        $availableMilestones = array_values(
+            array_filter(
+                $standardMilestones,
+                static function ($standard) use ($existingTitles) {
+
+                    return !in_array(
+                        strtolower($standard['title']),
+                        $existingTitles,
+                        true
+                    );
+                }
+            )
+        );
 
         $allMilestonesAdded = empty($availableMilestones);
 
+
+        /*
+         * LOAD VIEW
+         */
         require_once __DIR__ . '/../Views/coordinator/milestones.php';
+    }
+
+
+
+    /**
+     * Generate missing standard milestones for the active research period.
+     */
+    /**
+     * Generate all missing standard milestones for the active research period.
+     *
+     * HARD deadlines use schedule_percent and are mandatory.
+     * SOFT deadlines use interpolated dates and are optional.
+     */
+    private function generateMilestones(): void
+    {
+        try {
+            // 1. Get the active research period.
+            $periodStmt = $this->db->query("
+            SELECT period_id, start_date, end_date
+            FROM research_periods
+            WHERE is_active = 1
+            LIMIT 1
+        ");
+
+            $period = $periodStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$period) {
+                throw new RuntimeException(
+                    'No active research period found.'
+                );
+            }
+
+            $periodId = (int) $period['period_id'];
+
+            $start = new DateTimeImmutable($period['start_date']);
+            $end = new DateTimeImmutable($period['end_date']);
+
+            if ($end <= $start) {
+                throw new RuntimeException(
+                    'The research period dates are invalid.'
+                );
+            }
+
+            $totalDays = (int) $start->diff($end)->format('%a');
+
+            // 2. Retrieve standard milestones with their deadline settings.
+            $standardStmt = $this->db->query("
+            SELECT
+                sm.standard_milestone_id,
+                sm.title,
+                sm.description,
+                sm.evaluator,
+                sm.sequence_no,
+                sd.deadline_type,
+                sd.display_order,
+                sd.schedule_percent
+            FROM standard_milestones sm
+            INNER JOIN standard_deadlines sd
+                ON sd.standard_milestone_id =
+                   sm.standard_milestone_id
+            WHERE sm.is_active = 1
+            ORDER BY sd.display_order ASC
+        ");
+
+            $standards = $standardStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (empty($standards)) {
+                throw new RuntimeException(
+                    'No active standard milestones with deadline configurations were found.'
+                );
+            }
+
+            // 3. Calculate percentages for HARD deadlines.
+            foreach ($standards as $index => $standard) {
+
+                $deadlineType = strtoupper(
+                    trim($standard['deadline_type'] ?? '')
+                );
+
+                if (!in_array($deadlineType, ['HARD', 'SOFT'], true)) {
+                    throw new RuntimeException(
+                        'Invalid deadline type for milestone: ' .
+                        $standard['title']
+                    );
+                }
+
+                if ($deadlineType === 'HARD') {
+
+                    $percent = $standard['schedule_percent'];
+
+                    if (
+                        $percent === null ||
+                        !is_numeric($percent) ||
+                        (float) $percent < 0 ||
+                        (float) $percent > 100
+                    ) {
+                        throw new RuntimeException(
+                            'Invalid schedule percentage for HARD deadline: ' .
+                            $standard['title']
+                        );
+                    }
+
+                    $standards[$index]['calculated_percent'] =
+                        (float) $percent;
+                }
+            }
+
+            // 4. Calculate percentages for SOFT deadlines.
+            foreach ($standards as $index => $standard) {
+
+                if (strtoupper($standard['deadline_type']) === 'HARD') {
+                    continue;
+                }
+
+                $currentOrder = (int) $standard['display_order'];
+
+                $previousHard = null;
+                $nextHard = null;
+
+                foreach ($standards as $candidate) {
+
+                    if (
+                        strtoupper($candidate['deadline_type']) !== 'HARD'
+                    ) {
+                        continue;
+                    }
+
+                    $candidateOrder =
+                        (int) $candidate['display_order'];
+
+                    // Find the nearest previous HARD deadline.
+                    if ($candidateOrder < $currentOrder) {
+
+                        if (
+                            $previousHard === null ||
+                            $candidateOrder >
+                            (int) $previousHard['display_order']
+                        ) {
+                            $previousHard = $candidate;
+                        }
+                    }
+
+                    // Find the nearest next HARD deadline.
+                    if ($candidateOrder > $currentOrder) {
+
+                        if (
+                            $nextHard === null ||
+                            $candidateOrder <
+                            (int) $nextHard['display_order']
+                        ) {
+                            $nextHard = $candidate;
+                        }
+                    }
+                }
+
+                if ($previousHard === null || $nextHard === null) {
+                    throw new RuntimeException(
+                        'Cannot calculate the SOFT deadline date for: ' .
+                        $standard['title']
+                    );
+                }
+
+                $previousOrder =
+                    (int) $previousHard['display_order'];
+
+                $nextOrder =
+                    (int) $nextHard['display_order'];
+
+                $previousPercent =
+                    (float) $previousHard['schedule_percent'];
+
+                $nextPercent =
+                    (float) $nextHard['schedule_percent'];
+
+                if ($nextOrder <= $previousOrder) {
+                    throw new RuntimeException(
+                        'Invalid deadline display order.'
+                    );
+                }
+
+                // Linear interpolation between surrounding HARD deadlines.
+                $position = (
+                    $currentOrder - $previousOrder
+                ) / (
+                    $nextOrder - $previousOrder
+                );
+
+                $calculatedPercent = $previousPercent +
+                    (
+                        ($nextPercent - $previousPercent) *
+                        $position
+                    );
+
+                $standards[$index]['calculated_percent'] =
+                    $calculatedPercent;
+            }
+
+            // 5. Prepare database statements.
+            $checkStmt = $this->db->prepare("
+            SELECT milestone_id
+            FROM milestones
+            WHERE period_id = ?
+              AND (
+                    standard_milestone_id = ?
+                    OR LOWER(TRIM(title)) = LOWER(TRIM(?))
+              )
+            LIMIT 1
+        ");
+
+            $insertStmt = $this->db->prepare("
+            INSERT INTO milestones (
+                period_id,
+                standard_milestone_id,
+                title,
+                description,
+                due_date,
+                evaluator,
+                is_mandatory,
+                created_by,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
+        ");
+
+            $assignStmt = $this->db->prepare("
+            INSERT INTO project_milestones (
+                project_id,
+                milestone_id,
+                status
+            )
+            SELECT
+                p.project_id,
+                ?,
+                'PENDING'
+            FROM projects p
+            WHERE p.period_id = ?
+              AND p.is_deleted = 0
+        ");
+
+            // 6. Generate milestones within one transaction.
+            $this->db->beginTransaction();
+
+            $generated = 0;
+            $skipped = 0;
+
+            foreach ($standards as $standard) {
+
+                $standardMilestoneId =
+                    (int) $standard['standard_milestone_id'];
+
+                $milestoneTitle = trim($standard['title']);
+
+                $deadlineType = strtoupper(
+                    trim($standard['deadline_type'])
+                );
+
+                // Skip milestones already created in this period.
+                $checkStmt->execute([
+                    $periodId,
+                    $standardMilestoneId,
+                    $milestoneTitle
+                ]);
+
+                if ($checkStmt->fetchColumn()) {
+                    $skipped++;
+                    continue;
+                }
+
+                $percent = (float) $standard['calculated_percent'];
+
+                if ($percent < 0 || $percent > 100) {
+                    throw new RuntimeException(
+                        'Invalid calculated percentage for: ' .
+                        $milestoneTitle
+                    );
+                }
+
+                // Calculate the due date.
+                $offsetDays = (int) round(
+                    $totalDays * ($percent / 100)
+                );
+
+                $dueDate = $start->modify(
+                    '+' . $offsetDays . ' days'
+                );
+
+                if ($dueDate < $start || $dueDate > $end) {
+                    throw new RuntimeException(
+                        'Calculated due date is outside the research period for: ' .
+                        $milestoneTitle
+                    );
+                }
+
+                // HARD = Mandatory; SOFT = Optional.
+                $isMandatory = ($deadlineType === 'HARD') ? 1 : 0;
+
+                $evaluator = in_array(
+                    $standard['evaluator'],
+                    ['SUPERVISOR', 'PANEL'],
+                    true
+                ) ? $standard['evaluator'] : 'SUPERVISOR';
+
+                // Insert milestone with its standard template relationship.
+                $insertStmt->execute([
+                    $periodId,
+                    $standardMilestoneId,
+                    $milestoneTitle,
+                    $standard['description'] ?? '',
+                    $dueDate->format('Y-m-d'),
+                    $evaluator,
+                    $isMandatory,
+                    (int) $_SESSION['user_id']
+                ]);
+
+                $milestoneId = (int) $this->db->lastInsertId();
+
+                if ($milestoneId <= 0) {
+                    throw new RuntimeException(
+                        'Failed to create milestone: ' . $milestoneTitle
+                    );
+                }
+
+                // Assign milestone to existing non-deleted projects.
+                $assignStmt->execute([
+                    $milestoneId,
+                    $periodId
+                ]);
+
+                $generated++;
+            }
+
+            // 7. Commit all changes.
+            $this->db->commit();
+
+            Session::setFlash(
+                'success',
+                "{$generated} standard milestone(s) generated and assigned. " .
+                "{$skipped} milestone(s) skipped because they already existed."
+            );
+
+        } catch (Throwable $e) {
+
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+
+            Session::setFlash(
+                'error',
+                'Milestone generation failed: ' . $e->getMessage()
+            );
+        }
+
+        header('Location: ' . BASE_URL . '/coordinator/milestones');
+        exit;
+    }
+
+
+
+    /**
+     * Delete an unused milestone safely.
+     */
+    private function deleteMilestone(): void
+    {
+        try {
+            $milestoneId = (int) ($_POST['milestone_id'] ?? 0);
+
+            if ($milestoneId <= 0) {
+                throw new InvalidArgumentException('Invalid milestone selected.');
+            }
+
+            $periodStmt = $this->db->query("
+            SELECT period_id
+            FROM research_periods
+            WHERE is_active = 1
+            LIMIT 1
+        ");
+
+            $periodId = (int) $periodStmt->fetchColumn();
+
+            if ($periodId <= 0) {
+                throw new RuntimeException('No active research period found.');
+            }
+
+            $this->db->beginTransaction();
+
+            $checkStmt = $this->db->prepare("
+            SELECT milestone_id
+            FROM milestones
+            WHERE milestone_id = ?
+              AND period_id = ?
+            FOR UPDATE
+        ");
+
+            $checkStmt->execute([$milestoneId, $periodId]);
+
+            if (!$checkStmt->fetchColumn()) {
+                throw new RuntimeException(
+                    'The milestone does not belong to the active research period.'
+                );
+            }
+
+            // Preserve milestones referenced by progress reports.
+            $usageStmt = $this->db->prepare("
+            SELECT COUNT(*)
+            FROM progress_reports
+            WHERE milestone_id = ?
+        ");
+
+            $usageStmt->execute([$milestoneId]);
+
+            if ((int) $usageStmt->fetchColumn() > 0) {
+                throw new RuntimeException(
+                    'This milestone cannot be deleted because student progress reports reference it.'
+                );
+            }
+
+            // Remove project assignments first.
+            $deleteAssignments = $this->db->prepare("
+            DELETE FROM project_milestones
+            WHERE milestone_id = ?
+        ");
+
+            $deleteAssignments->execute([$milestoneId]);
+
+            $deleteStmt = $this->db->prepare("
+            DELETE FROM milestones
+            WHERE milestone_id = ?
+              AND period_id = ?
+        ");
+
+            $deleteStmt->execute([$milestoneId, $periodId]);
+
+            $this->db->commit();
+
+            Session::setFlash('success', 'Milestone deleted successfully.');
+
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+
+            Session::setFlash('error', $e->getMessage());
+        }
+
+        header('Location: ' . BASE_URL . '/coordinator/milestones');
+        exit;
     }
 
 
@@ -3051,19 +3674,15 @@ public function dashboardPast(): void
 
                     // Update draft deadlines only.
                     $deadlineCheck = $this->db->prepare("
-                    SELECT deadline_id
-                    FROM deadlines
-                    WHERE deadline_id = ?
-                      AND period_id = ?
-                      AND status = 'DRAFT'
+                    SELECT milestone_id
+                    FROM milestones
+                    WHERE milestone_id = ? AND period_id = ? AND status = 'DRAFT'
                 ");
 
                     $deadlineUpdate = $this->db->prepare("
-                    UPDATE deadlines
-                    SET due_at = ?
-                    WHERE deadline_id = ?
-                      AND period_id = ?
-                      AND status = 'DRAFT'
+                    UPDATE milestones
+                    SET due_date = ?
+                    WHERE milestone_id = ? AND period_id = ? AND status = 'DRAFT'
                 ");
 
                     foreach ($deadlineDates as $id => $dateValue) {
@@ -3165,10 +3784,14 @@ public function dashboardPast(): void
                     $deadlineCounts = $this->db->prepare("
                     SELECT
                         COUNT(*) AS total_count,
-                        SUM(status = 'DRAFT') AS draft_count,
-                        SUM(status = 'PUBLISHED') AS published_count
-                    FROM deadlines
-                    WHERE period_id = ?
+                        COALESCE(SUM(m.status = 'DRAFT'), 0) AS draft_count,
+                        COALESCE(SUM(m.status = 'PUBLISHED'), 0) AS published_count
+                    FROM milestones m
+                    WHERE m.period_id = ?
+                      AND (m.standard_milestone_id IS NULL OR EXISTS (
+                          SELECT 1 FROM standard_deadlines sd
+                          WHERE sd.standard_milestone_id = m.standard_milestone_id
+                      ))
                 ");
 
                     $deadlineCounts->execute([$periodId]);
@@ -3180,8 +3803,13 @@ public function dashboardPast(): void
                         COUNT(*) AS total_count,
                         SUM(status = 'DRAFT') AS draft_count,
                         SUM(status = 'PUBLISHED') AS published_count
-                    FROM milestones
-                    WHERE period_id = ?
+                    FROM milestones m
+                    WHERE m.period_id = ?
+                      AND m.standard_milestone_id IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM standard_deadlines sd
+                          WHERE sd.standard_milestone_id = m.standard_milestone_id
+                      )
                 ");
 
                     $milestoneCounts->execute([$periodId]);
@@ -3195,9 +3823,9 @@ public function dashboardPast(): void
                     $milestoneDraft = (int) $milestoneStats['draft_count'];
                     $milestonePublished = (int) $milestoneStats['published_count'];
 
-                    if ($deadlineTotal === 0 || $milestoneTotal === 0) {
+                    if (($deadlineTotal + $milestoneTotal) === 0) {
                         throw new \RuntimeException(
-                            'Both deadlines and milestones must exist before publishing the schedule.'
+                            'At least one deadline or milestone must exist before publishing the schedule.'
                         );
                     }
 
@@ -3232,36 +3860,15 @@ public function dashboardPast(): void
                         );
                     }
 
-                    // Publish deadlines.
-                    $publishDeadlines = $this->db->prepare("
-                    UPDATE deadlines
-                    SET status = 'PUBLISHED'
-                    WHERE period_id = ?
-                      AND status = 'DRAFT'
-                ");
-
-                    $publishDeadlines->execute([$periodId]);
-
-                    if ($publishDeadlines->rowCount() !== $deadlineDraft) {
-                        throw new \RuntimeException(
-                            'Not all draft deadlines could be published.'
-                        );
-                    }
-
-                    // Publish milestones.
+                    // Publish each period-specific schedule row exactly once.
                     $publishMilestones = $this->db->prepare("
-                    UPDATE milestones
-                    SET status = 'PUBLISHED'
-                    WHERE period_id = ?
-                      AND status = 'DRAFT'
-                ");
-
+                        UPDATE milestones
+                        SET status = 'PUBLISHED'
+                        WHERE period_id = ? AND status = 'DRAFT'
+                    ");
                     $publishMilestones->execute([$periodId]);
-
-                    if ($publishMilestones->rowCount() !== $milestoneDraft) {
-                        throw new \RuntimeException(
-                            'Not all draft milestones could be published.'
-                        );
+                    if ($publishMilestones->rowCount() !== ($deadlineDraft + $milestoneDraft)) {
+                        throw new \RuntimeException('Not all draft schedule items could be published.');
                     }
 
                     $this->db->commit();
@@ -3316,33 +3923,30 @@ public function dashboardPast(): void
             exit;
         }
 
-        $deadlineStmt = $this->db->prepare("
-        SELECT *
-        FROM deadlines
-        WHERE period_id = ?
-        ORDER BY due_at ASC, deadline_id ASC
-    ");
-
-        $deadlineStmt->execute([$periodId]);
-        $deadlines = $deadlineStmt->fetchAll(PDO::FETCH_ASSOC);
-
-        $milestoneStmt = $this->db->prepare("
-        SELECT *
-        FROM milestones
-        WHERE period_id = ?
-        ORDER BY due_date ASC, milestone_id ASC
-    ");
-
-        $milestoneStmt->execute([$periodId]);
-        $milestones = $milestoneStmt->fetchAll(PDO::FETCH_ASSOC);
+        $scheduleStmt = $this->db->prepare("
+            SELECT m.*, m.milestone_id AS deadline_id,
+                   DATE_FORMAT(m.due_date, '%Y-%m-%d %H:%i:%s') AS due_at,
+                   sd.standard_deadline_id
+            FROM milestones m
+            LEFT JOIN standard_deadlines sd
+                ON sd.standard_milestone_id = m.standard_milestone_id
+            WHERE m.period_id = ?
+            ORDER BY m.due_date ASC, m.milestone_id ASC
+        ");
+        $scheduleStmt->execute([$periodId]);
+        $allScheduleItems = $scheduleStmt->fetchAll(PDO::FETCH_ASSOC);
+        $deadlines = array_values(array_filter($allScheduleItems, static function ($item) {
+            return $item['standard_deadline_id'] !== null || $item['standard_milestone_id'] === null;
+        }));
+        $deadlineIds = array_fill_keys(array_map('intval', array_column($deadlines, 'milestone_id')), true);
+        $milestones = array_values(array_filter($allScheduleItems, static function ($item) use ($deadlineIds) {
+            return !isset($deadlineIds[(int) $item['milestone_id']]);
+        }));
 
         $deadlineCount = count($deadlines);
         $milestoneCount = count($milestones);
 
-        $allPublished = (
-            $deadlineCount > 0 &&
-            $milestoneCount > 0
-        );
+        $allPublished = ($deadlineCount + $milestoneCount) > 0;
 
         foreach ($deadlines as $deadline) {
             if ($deadline['status'] !== 'PUBLISHED') {
@@ -3449,17 +4053,17 @@ public function dashboardPast(): void
             // -----------------------------------------------------
             $validateStmt = $this->db->prepare("
             SELECT
-                d.deadline_id,
-                d.due_at,
+                d.milestone_id AS deadline_id,
+                DATE_FORMAT(d.due_date, '%Y-%m-%d %H:%i:%s') AS due_at,
                 d.deadline_type
-            FROM deadlines d
+            FROM milestones d
             INNER JOIN projects p
                 ON p.period_id = d.period_id
                 AND p.student_id = ?
                 AND p.is_deleted = 0
             INNER JOIN users u
                 ON u.user_id = p.student_id
-            WHERE d.deadline_id = ?
+            WHERE d.milestone_id = ?
               AND d.period_id = ?
               AND d.status = 'PUBLISHED'
               AND d.deadline_type = 'HARD'
@@ -3610,15 +4214,15 @@ public function dashboardPast(): void
 
             $deadlineStmt = $this->db->prepare("
             SELECT
-                deadline_id,
+                milestone_id AS deadline_id,
                 title,
-                due_at,
+                DATE_FORMAT(due_date, '%Y-%m-%d %H:%i:%s') AS due_at,
                 deadline_type
-            FROM deadlines
+            FROM milestones
             WHERE period_id = ?
               AND status = 'PUBLISHED'
               AND deadline_type = 'HARD'
-            ORDER BY due_at ASC
+            ORDER BY due_date ASC
         ");
 
             $deadlineStmt->execute([$periodId]);
@@ -3645,7 +4249,7 @@ public function dashboardPast(): void
                 u.registration_no,
 
                 d.title AS deadline_title,
-                d.due_at AS original_due_at,
+                DATE_FORMAT(d.due_date, '%Y-%m-%d %H:%i:%s') AS original_due_at,
                 d.deadline_type,
 
                 g.full_name AS granted_by_name,
@@ -3669,8 +4273,8 @@ public function dashboardPast(): void
             INNER JOIN users u
                 ON u.user_id = e.student_id
 
-            INNER JOIN deadlines d
-                ON d.deadline_id = e.deadline_id
+            INNER JOIN milestones d
+                ON d.milestone_id = e.deadline_id
 
             INNER JOIN users g
                 ON g.user_id = e.granted_by

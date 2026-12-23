@@ -4,7 +4,7 @@ use App\Core\Session;
 
 // Escape output.
 $escape = function ($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 };
 
 // Determine the logged-in user's role.
@@ -81,8 +81,7 @@ $errorMsg = \App\Core\Session::getFlash('error');
                         </li>
 
                         <li>
-                            <a href="<?= BASE_URL ?>/shared/change-password"
-                                aria-current="page">
+                            <a href="<?= BASE_URL ?>/shared/change-password" aria-current="page">
                                 Change password
                             </a>
                         </li>
@@ -106,8 +105,7 @@ $errorMsg = \App\Core\Session::getFlash('error');
 
                     <div class="user-menu__links">
 
-                        <a class="user-menu__logout"
-                            href="<?= BASE_URL ?>/logout">
+                        <a class="user-menu__logout" href="<?= BASE_URL ?>/logout">
                             Log out
                         </a>
 
@@ -133,11 +131,6 @@ $errorMsg = \App\Core\Session::getFlash('error');
 
                 <h1>Change password</h1>
 
-                <p class="lede">
-                    Choose a new password for your account.
-                    You will remain logged in after changing it.
-                </p>
-
             </div>
 
         </div>
@@ -145,9 +138,7 @@ $errorMsg = \App\Core\Session::getFlash('error');
         <!-- FLASH MESSAGES -->
 
         <?php if ($successMsg): ?>
-            <div class="alert alert--success"
-                style="margin-top: 1rem; margin-bottom: 1rem;"
-                role="status">
+            <div class="alert alert--success" style="margin-top: 1rem; margin-bottom: 1rem;" role="status">
                 <div class="alert__body">
                     <p><?= $escape($successMsg) ?></p>
                 </div>
@@ -155,9 +146,7 @@ $errorMsg = \App\Core\Session::getFlash('error');
         <?php endif; ?>
 
         <?php if ($errorMsg): ?>
-            <div class="alert alert--danger"
-                style="margin-top: 1rem; margin-bottom: 1rem;"
-                role="alert">
+            <div class="alert alert--danger" style="margin-top: 1rem; margin-bottom: 1rem;" role="alert">
                 <div class="alert__body">
                     <p><?= $escape($errorMsg) ?></p>
                 </div>
@@ -165,114 +154,84 @@ $errorMsg = \App\Core\Session::getFlash('error');
         <?php endif; ?>
 
         <!-- CHANGE PASSWORD FORM -->
+        <div style="display: flex; justify-content: center; align-items: center;">
+            <section class="card" style="max-width: 32rem" aria-labelledby="pw-heading">
 
-        <section class="card"
-            style="max-width: 32rem"
-            aria-labelledby="pw-heading">
+                <h2 id="pw-heading">Change your password</h2>
 
-            <h2 id="pw-heading">Change your password</h2>
+                <form class="form-grid" method="POST" action="<?= BASE_URL ?>/shared/change-password">
 
-            <form
-                class="form-grid"
-                method="POST"
-                action="<?= BASE_URL ?>/shared/change-password">
+                    <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
 
-                <input
-                    type="hidden"
-                    name="csrf_token"
-                    value="<?= $escape($csrfToken) ?>">
+                    <!-- CURRENT PASSWORD -->
 
-                <!-- CURRENT PASSWORD -->
+                    <div class="field">
 
-                <div class="field">
+                        <label for="current_password">
+                            Current password
+                            <span class="req" aria-hidden="true">*</span>
+                        </label>
 
-                    <label for="current_password">
-                        Current password
-                        <span class="req" aria-hidden="true">*</span>
-                    </label>
+                        <input class="input" type="password" id="current_password" name="current_password" required
+                            autocomplete="current-password">
 
-                    <input
-                        class="input"
-                        type="password"
-                        id="current_password"
-                        name="current_password"
-                        required
-                        autocomplete="current-password">
+                    </div>
 
-                </div>
+                    <!-- NEW PASSWORD -->
 
-                <!-- NEW PASSWORD -->
+                    <div class="field">
 
-                <div class="field">
+                        <label for="new_password">
+                            New password
+                            <span class="req" aria-hidden="true">*</span>
+                        </label>
 
-                    <label for="new_password">
-                        New password
-                        <span class="req" aria-hidden="true">*</span>
-                    </label>
+                        <input class="input" type="password" id="new_password" name="new_password" required
+                            minlength="8" autocomplete="new-password" aria-describedby="new-hint">
 
-                    <input
-                        class="input"
-                        type="password"
-                        id="new_password"
-                        name="new_password"
-                        required
-                        minlength="8"
-                        autocomplete="new-password"
-                        aria-describedby="new-hint">
+                        <p class="hint" id="new-hint">
+                            At least 8 characters. Do not reuse your current password.
+                        </p>
 
-                    <p class="hint" id="new-hint">
-                        At least 8 characters. Do not reuse your current password.
-                    </p>
+                    </div>
 
-                </div>
+                    <!-- CONFIRM PASSWORD -->
 
-                <!-- CONFIRM PASSWORD -->
+                    <div class="field">
 
-                <div class="field">
+                        <label for="confirm_password">
+                            Confirm new password
+                            <span class="req" aria-hidden="true">*</span>
+                        </label>
 
-                    <label for="confirm_password">
-                        Confirm new password
-                        <span class="req" aria-hidden="true">*</span>
-                    </label>
+                        <input class="input" type="password" id="confirm_password" name="confirm_password" required
+                            minlength="8" autocomplete="new-password">
 
-                    <input
-                        class="input"
-                        type="password"
-                        id="confirm_password"
-                        name="confirm_password"
-                        required
-                        minlength="8"
-                        autocomplete="new-password">
+                    </div>
 
-                </div>
+                    <!-- FORM ACTIONS -->
 
-                <!-- FORM ACTIONS -->
+                    <div class="form-actions">
 
-                <div class="form-actions">
+                        <button class="btn btn--primary" type="submit">
+                            Change password
+                        </button>
 
-                    <button
-                        class="btn btn--primary"
-                        type="submit">
-                        Change password
-                    </button>
+                        <a class="btn btn--secondary" href="<?= $escape($dashboardUrl) ?>">
+                            Cancel
+                        </a>
 
-                    <a
-                        class="btn btn--secondary"
-                        href="<?= $escape($dashboardUrl) ?>">
-                        Cancel
-                    </a>
+                        <p class="form-note">
+                            <span class="req" aria-hidden="true">*</span>
+                            required
+                        </p>
 
-                    <p class="form-note">
-                        <span class="req" aria-hidden="true">*</span>
-                        required
-                    </p>
+                    </div>
 
-                </div>
+                </form>
 
-            </form>
-
-        </section>
-
+            </section>
+        </div>
     </main>
 
     <!-- FOOTER -->

@@ -30,18 +30,32 @@ class Invitation
     /**
      * Create a new invitation.
      */
-    public function create(int $projectId, int $supervisorId): bool
-    {
+    public function create(
+        int $projectId,
+        int $supervisorId,
+        ?string $message = null
+    ): bool {
         try {
             $stmt = $this->db->prepare("
-                INSERT INTO supervisor_invitations (project_id, supervisor_id, status) 
-                VALUES (?, ?, 'PENDING')
-            ");
-            return $stmt->execute([$projectId, $supervisorId]);
+            INSERT INTO supervisor_invitations
+                (project_id, supervisor_id, message, status)
+            VALUES
+                (?, ?, ?, 'PENDING')
+        ");
+
+            return $stmt->execute([
+                $projectId,
+                $supervisorId,
+                $message
+            ]);
+
         } catch (\PDOException $e) {
-            // This catches the database-level rule violation 
-            // (uq_one_pending_invitation) if someone tries to bypass the app logic.
+
+            // Handles database-level duplicate pending invitation violations.
+            error_log('Invitation creation failed: ' . $e->getMessage());
+
             return false;
         }
     }
+
 }

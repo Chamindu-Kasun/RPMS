@@ -24,7 +24,7 @@ class SupervisorController
 
         $stmt = $db->prepare("SELECT COUNT(*) FROM supervisor_invitations WHERE supervisor_id = ? AND status = 'PENDING'");
         $stmt->execute([$userId]);
-        $this->pendingInvitationsCount = (int)$stmt->fetchColumn();
+        $this->pendingInvitationsCount = (int) $stmt->fetchColumn();
     }
 
     public function dashboard()
@@ -292,113 +292,198 @@ class SupervisorController
     }
 
 
-    public function handleInvitation()
-    {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+
+
+public function handleInvitation(): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Location: ' . BASE_URL . '/supervisor/invitations');
+        exit;
+    }
+
+    // CSRF validation
+    if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+        Session::setFlash('error', 'Invalid session.');
+        header('Location: ' . BASE_URL . '/supervisor/invitations');
+        exit;
+    }
+
+    $invitationId = (int) ($_POST['invitation_id'] ?? 0);
+    $action = $_POST['action'] ?? '';
+    $supervisorId = (int) $_SESSION['user_id'];
+
+    // Read rejection reason using the form field name.
+    $responseComment = trim($_POST['response_comment'] ?? '');
+
+    // Validate invitation ID and action.
+    if (
+        $invitationId <= 0 ||
+        !in_array($action, ['accept', 'reject'], true)
+    ) {
+        Session::setFlash('error', 'Invalid invitation action.');
+        header('Location: ' . BASE_URL . '/supervisor/invitations');
+        exit;
+    }
+
+    // Rejection reason is mandatory.
+    if ($action === 'reject') {
+
+        if ($responseComment === '') {
+            Session::setFlash(
+                'error',
+                'Please provide a reason before rejecting the invitation.'
+            );
+
             header('Location: ' . BASE_URL . '/supervisor/invitations');
             exit;
         }
 
-        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
-            Session::setFlash('error', 'Invalid session.');
+        if (mb_strlen($responseComment) > 1000) {
+            Session::setFlash(
+                'error',
+                'The rejection reason cannot exceed 1000 characters.'
+            );
+
             header('Location: ' . BASE_URL . '/supervisor/invitations');
             exit;
         }
+    }
 
-        $invitationId = (int)($_POST['invitation_id'] ?? 0);
-        $action = $_POST['action'] ?? '';
-        $supervisorId = (int)$_SESSION['user_id'];
+    $config = require __DIR__ . '/../../config/config.php';
+    $db = \App\Core\Database::connection($config['db']);
 
-        if (!in_array($action, ['accept', 'reject'], true)) {
-            Session::setFlash('error', 'Invalid invitation action.');
-            header('Location: ' . BASE_URL . '/supervisor/invitations');
-            exit;
-        }
+    try {
 
-        $config = require __DIR__ . '/../../config/config.php';
-        $db = \App\Core\Database::connection($config['db']);
+        $db->beginTransaction();
 
+        // Verify invitation ownership and lock the pending record.
         $stmt = $db->prepare("
-        SELECT *
-        FROM supervisor_invitations
-        WHERE invitation_id = ?
-          AND supervisor_id = ?
-          AND status = 'PENDING'
-    ");
-        $stmt->execute([$invitationId, $supervisorId]);
-        $invite = $stmt->fetch();
+            SELECT *
+            FROM supervisor_invitations
+            WHERE invitation_id = ?
+              AND supervisor_id = ?
+              AND status = 'PENDING'
+            FOR UPDATE
+        ");
+
+        $stmt->execute([
+            $invitationId,
+            $supervisorId
+        ]);
+
+        $invite = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (!$invite) {
-            Session::setFlash('error', 'Invitation not found or already processed.');
+            $db->rollBack();
+
+            Session::setFlash(
+                'error',
+                'Invitation not found or already processed.'
+            );
+
             header('Location: ' . BASE_URL . '/supervisor/invitations');
             exit;
         }
 
+        // ACCEPT INVITATION
         if ($action === 'accept') {
-            try {
-                $db->beginTransaction();
 
-                $stmt = $db->prepare("
+            $stmt = $db->prepare("
                 UPDATE supervisor_invitations
-                SET status = 'ACCEPTED', responded_at = NOW()
+                SET
+                    status = 'ACCEPTED',
+                    response_comment = NULL,
+                    responded_at = NOW()
                 WHERE invitation_id = ?
+                  AND supervisor_id = ?
+                  AND status = 'PENDING'
             ");
-                $stmt->execute([$invitationId]);
 
-                $stmt = $db->prepare("
+            $stmt->execute([
+                $invitationId,
+                $supervisorId
+            ]);
+
+            $stmt = $db->prepare("
                 UPDATE projects
-                SET supervisor_id = ?, status = 'SUPERVISOR_ASSIGNED'
+                SET
+                    supervisor_id = ?,
+                    status = 'SUPERVISOR_ASSIGNED'
                 WHERE project_id = ?
             ");
-                $stmt->execute([$supervisorId, $invite['project_id']]);
 
-                $db->commit();
+            $stmt->execute([
+                $supervisorId,
+                $invite['project_id']
+            ]);
 
-                Session::setFlash(
-                    'success',
-                    'Invitation accepted successfully! The student has been assigned to you.'
-                );
-            } catch (\Throwable $e) {
-                if ($db->inTransaction()) {
-                    $db->rollBack();
-                }
+            $db->commit();
 
-                Session::setFlash('error', 'Failed to accept invitation.');
-            }
-        } elseif ($action === 'reject') {
+            Session::setFlash(
+                'success',
+                'Invitation accepted successfully! The student has been assigned to you.'
+            );
+        }
 
-            try {
-                $db->beginTransaction();
+        // REJECT INVITATION
+        elseif ($action === 'reject') {
 
-                $stmt = $db->prepare("
+            $stmt = $db->prepare("
                 UPDATE supervisor_invitations
-                SET status = 'REJECTED', responded_at = NOW()
+                SET
+                    status = 'REJECTED',
+                    response_comment = ?,
+                    responded_at = NOW()
                 WHERE invitation_id = ?
+                  AND supervisor_id = ?
+                  AND status = 'PENDING'
             ");
-                $stmt->execute([$invitationId]);
 
-                $stmt = $db->prepare("
+            $stmt->execute([
+                $responseComment,
+                $invitationId,
+                $supervisorId
+            ]);
+
+            // Return project to draft so the student can
+            // invite another supervisor.
+            $stmt = $db->prepare("
                 UPDATE projects
                 SET status = 'DRAFT'
                 WHERE project_id = ?
             ");
-                $stmt->execute([$invite['project_id']]);
 
-                $db->commit();
+            $stmt->execute([
+                $invite['project_id']
+            ]);
 
-                Session::setFlash('success', 'Invitation rejected successfully.');
-            } catch (\Throwable $e) {
-                if ($db->inTransaction()) {
-                    $db->rollBack();
-                }
+            $db->commit();
 
-                Session::setFlash('error', 'Failed to reject invitation.');
-            }
+            Session::setFlash(
+                'success',
+                'Invitation rejected successfully. The rejection reason has been recorded.'
+            );
         }
 
-        header('Location: ' . BASE_URL . '/supervisor/invitations');
-        exit;
+    } catch (\Throwable $e) {
+
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+
+        error_log('Supervisor invitation error: ' . $e->getMessage());
+
+        Session::setFlash(
+            'error',
+            'Failed to process the invitation. Please try again.'
+        );
     }
+
+    header('Location: ' . BASE_URL . '/supervisor/invitations');
+    exit;
+}
+
+
 
 
     public function profile()
@@ -423,8 +508,9 @@ class SupervisorController
             $gate = trim($_POST['research_gate'] ?? '');
             $orcid = trim($_POST['orcid'] ?? '');
             $linkedin = trim($_POST['linkedin'] ?? '');
-            $maxSlots = (int)($_POST['max_slots'] ?? 5);
-            if ($maxSlots < 1) $maxSlots = 1;
+            $maxSlots = (int) ($_POST['max_slots'] ?? 5);
+            if ($maxSlots < 1)
+                $maxSlots = 1;
 
             // Check if profile exists
             $stmt = $db->prepare("SELECT COUNT(*) FROM supervisor_profiles WHERE user_id = ?");
@@ -957,8 +1043,8 @@ class SupervisorController
                     \App\Core\Session::setFlash(
                         'success',
                         $action === 'mark_reviewed'
-                            ? 'Progress report marked as reviewed.'
-                            : 'Feedback saved successfully.'
+                        ? 'Progress report marked as reviewed.'
+                        : 'Feedback saved successfully.'
                     );
                 } elseif ($action === 'update_milestone') {
 
@@ -1329,8 +1415,8 @@ class SupervisorController
                 Session::setFlash(
                     'error',
                     $e instanceof \RuntimeException
-                        ? $e->getMessage()
-                        : 'Unable to schedule the meeting. Please try again.'
+                    ? $e->getMessage()
+                    : 'Unable to schedule the meeting. Please try again.'
                 );
 
                 header('Location: ' . BASE_URL . '/supervisor/meetings/create');
@@ -1371,6 +1457,7 @@ class SupervisorController
     }
 
 
+
     /**
      * Display details of a supervision meeting.
      */
@@ -1403,6 +1490,7 @@ class SupervisorController
           AND sm.supervisor_id = ?
         LIMIT 1
     ");
+
         $stmt->execute([$meetingId, $supervisorId]);
         $meeting = $stmt->fetch(\PDO::FETCH_ASSOC);
 
@@ -1412,14 +1500,19 @@ class SupervisorController
             exit;
         }
 
-        // Retrieve participants and their latest presentation and feedback.
+        // Retrieve participants, participation responses,
+        // latest presentations and individual feedback.
         $stmt = $db->prepare("
         SELECT
             mp.participant_id,
             mp.attendance_status,
+            mp.participation_response,
+            mp.participation_reason,
+
             p.project_id,
             p.title AS project_title,
             p.status AS project_status,
+
             u.user_id AS student_id,
             u.full_name AS student_name,
             u.registration_no,
@@ -1447,7 +1540,9 @@ class SupervisorController
             ON u.user_id = p.student_id
 
         LEFT JOIN (
-            SELECT participant_id, MAX(version_no) AS latest_version
+            SELECT
+                participant_id,
+                MAX(version_no) AS latest_version
             FROM meeting_presentations
             GROUP BY participant_id
         ) latest
@@ -1464,45 +1559,165 @@ class SupervisorController
 
         ORDER BY u.full_name ASC
     ");
+
         $stmt->execute([$meetingId]);
         $participants = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-        // Retrieve action items for existing feedback records.
-        $actionItemsByFeedback = [];
-
-        $feedbackIds = array_values(array_filter(array_map(
-            static fn(array $participant): int =>
-            (int) ($participant['feedback_id'] ?? 0),
-            $participants
-        )));
-
-        if (!empty($feedbackIds)) {
-            $placeholders = implode(',', array_fill(0, count($feedbackIds), '?'));
-
-            $stmt = $db->prepare("
-            SELECT
-                action_item_id,
-                feedback_id,
-                action_description,
-                due_date,
-                status,
-                completed_at
-            FROM meeting_action_items
-            WHERE feedback_id IN ($placeholders)
-            ORDER BY due_date IS NULL ASC, due_date ASC, action_item_id ASC
-        ");
-            $stmt->execute($feedbackIds);
-
-            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $actionItem) {
-                $actionItemsByFeedback[(int) $actionItem['feedback_id']][] = $actionItem;
-            }
-        }
-
+        // Page information.
         $title = 'Meeting Details';
         $activePage = 'meetings';
         $csrfToken = Csrf::generateToken();
 
         require_once __DIR__ . '/../Views/supervisor/meeting-details.php';
+    }
+
+    /**
+     * Edit meeting information belonging to the logged-in supervisor.
+     */
+    public function editMeeting(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+        $meetingId = (int) ($_GET['id'] ?? $_POST['meeting_id'] ?? 0);
+
+        if ($meetingId <= 0) {
+            Session::setFlash('error', 'Invalid meeting.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Always verify ownership. A supervisor cannot edit another supervisor's meeting.
+        $stmt = $db->prepare("
+            SELECT
+                sm.*,
+                rp.name AS research_period
+            FROM supervision_meetings sm
+            INNER JOIN research_periods rp ON rp.period_id = sm.period_id
+            WHERE sm.meeting_id = ?
+              AND sm.supervisor_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$meetingId, $supervisorId]);
+        $meeting = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$meeting) {
+            Session::setFlash('error', 'Meeting not found.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+                Session::setFlash('error', 'Invalid session. Please try again.');
+                header('Location: ' . BASE_URL . '/supervisor/meetings/edit?id=' . $meetingId);
+                exit;
+            }
+
+            if ($meeting['status'] !== 'SCHEDULED') {
+                Session::setFlash('error', 'Only scheduled meetings can be edited.');
+                header('Location: ' . BASE_URL . '/supervisor/meetings/view?id=' . $meetingId);
+                exit;
+            }
+
+            $title = trim($_POST['title'] ?? '');
+            $scheduledAtInput = trim($_POST['scheduled_at'] ?? '');
+            $presentationDueAtInput = trim($_POST['presentation_due_at'] ?? '');
+            $durationMinutes = (int) ($_POST['duration_minutes'] ?? 60);
+            $venue = trim($_POST['venue'] ?? '');
+            $meetingLink = trim($_POST['meeting_link'] ?? '');
+            $agenda = trim($_POST['agenda'] ?? '');
+
+            $scheduledTimestamp = strtotime($scheduledAtInput);
+            $presentationDueTimestamp = strtotime($presentationDueAtInput);
+
+            $errors = [];
+
+            if ($title === '' || strlen($title) > 200) {
+                $errors[] = 'Meeting title is required and must not exceed 200 characters.';
+            }
+
+            if (!$scheduledTimestamp || $scheduledTimestamp <= time()) {
+                $errors[] = 'Choose a valid future meeting date and time.';
+            }
+
+            if (!$presentationDueTimestamp) {
+                $errors[] = 'Choose a valid presentation submission deadline.';
+            } elseif ($scheduledTimestamp && $presentationDueTimestamp > $scheduledTimestamp) {
+                $errors[] = 'The presentation deadline cannot be later than the meeting date and time.';
+            }
+
+            if ($durationMinutes < 15 || $durationMinutes > 480) {
+                $errors[] = 'Meeting duration must be between 15 and 480 minutes.';
+            }
+
+            if (strlen($venue) > 255 || strlen($meetingLink) > 500) {
+                $errors[] = 'Venue or meeting link exceeds the allowed length.';
+            }
+
+            if (
+                $meetingLink !== '' &&
+                (!filter_var($meetingLink, FILTER_VALIDATE_URL) ||
+                    !in_array(strtolower((string) parse_url($meetingLink, PHP_URL_SCHEME)), ['http', 'https'], true))
+            ) {
+                $errors[] = 'Enter a valid meeting URL beginning with http:// or https://.';
+            }
+
+            if ($errors) {
+                Session::setFlash('error', implode(' ', $errors));
+            } else {
+                try {
+                    $stmt = $db->prepare("
+                        UPDATE supervision_meetings
+                        SET
+                            title = ?,
+                            scheduled_at = ?,
+                            presentation_due_at = ?,
+                            duration_minutes = ?,
+                            venue = ?,
+                            meeting_link = ?,
+                            agenda = ?
+                        WHERE meeting_id = ?
+                          AND supervisor_id = ?
+                          AND status = 'SCHEDULED'
+                    ");
+
+                    $stmt->execute([
+                        $title,
+                        date('Y-m-d H:i:s', $scheduledTimestamp),
+                        date('Y-m-d H:i:s', $presentationDueTimestamp),
+                        $durationMinutes,
+                        $venue !== '' ? $venue : null,
+                        $meetingLink !== '' ? $meetingLink : null,
+                        $agenda !== '' ? $agenda : null,
+                        $meetingId,
+                        $supervisorId
+                    ]);
+
+                    Session::setFlash('success', 'Meeting information updated successfully.');
+                    header('Location: ' . BASE_URL . '/supervisor/meetings/view?id=' . $meetingId);
+                    exit;
+                } catch (\Throwable $e) {
+                    Session::setFlash('error', 'Unable to update the meeting. Please try again.');
+                }
+            }
+
+            // Keep the submitted values in the form when validation fails.
+            $meeting['title'] = $title;
+            $meeting['scheduled_at'] = $scheduledAtInput;
+            $meeting['presentation_due_at'] = $presentationDueAtInput;
+            $meeting['duration_minutes'] = $durationMinutes;
+            $meeting['venue'] = $venue;
+            $meeting['meeting_link'] = $meetingLink;
+            $meeting['agenda'] = $agenda;
+        }
+
+        $title = 'Edit Meeting';
+        $activePage = 'meetings';
+        $csrfToken = Csrf::generateToken();
+
+        require_once __DIR__ . '/../Views/supervisor/edit-meeting.php';
     }
 
 
@@ -1550,7 +1765,7 @@ class SupervisorController
 
         $storageRoot = realpath(
             $projectRoot . DIRECTORY_SEPARATOR . 'storage'
-                . DIRECTORY_SEPARATOR . 'meeting-presentations'
+            . DIRECTORY_SEPARATOR . 'meeting-presentations'
         );
 
         $filePath = realpath(
@@ -1574,7 +1789,7 @@ class SupervisorController
         header('Content-Type: application/octet-stream');
         header(
             'Content-Disposition: attachment; filename="' .
-                str_replace('"', '', $downloadName) . '"'
+            str_replace('"', '', $downloadName) . '"'
         );
         header('Content-Length: ' . filesize($filePath));
         header('X-Content-Type-Options: nosniff');
@@ -1582,4 +1797,258 @@ class SupervisorController
         readfile($filePath);
         exit;
     }
+
+
+    public function updateMeetingAttendance(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $participantId = (int) ($_POST['participant_id'] ?? 0);
+        $attendanceStatus = $_POST['attendance_status'] ?? '';
+
+        $redirect = BASE_URL . '/supervisor/meetings/view?id=' . $meetingId;
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            exit('Method Not Allowed');
+        }
+
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+            Session::setFlash('error', 'Invalid session. Please try again.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $allowedStatuses = [
+            'NOT_MARKED',
+            'PRESENT',
+            'ABSENT',
+            'EXCUSED'
+        ];
+
+        if (
+            $meetingId <= 0 ||
+            $participantId <= 0 ||
+            !in_array($attendanceStatus, $allowedStatuses, true)
+        ) {
+            Session::setFlash('error', 'Invalid attendance information.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Verify that this participant belongs to this supervisor's meeting.
+        $stmt = $db->prepare("
+        SELECT mp.participant_id
+        FROM meeting_participants mp
+        INNER JOIN supervision_meetings sm
+            ON sm.meeting_id = mp.meeting_id
+        WHERE mp.participant_id = ?
+          AND mp.meeting_id = ?
+          AND sm.supervisor_id = ?
+        LIMIT 1
+    ");
+
+        $stmt->execute([
+            $participantId,
+            $meetingId,
+            $supervisorId
+        ]);
+
+        if (!$stmt->fetch()) {
+            Session::setFlash('error', 'Meeting participant not found.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        try {
+            $stmt = $db->prepare("
+            UPDATE meeting_participants
+            SET attendance_status = ?
+            WHERE participant_id = ?
+              AND meeting_id = ?
+        ");
+
+            $stmt->execute([
+                $attendanceStatus,
+                $participantId,
+                $meetingId
+            ]);
+
+            Session::setFlash('success', 'Student attendance updated successfully.');
+
+        } catch (\Throwable $e) {
+            error_log('Meeting attendance update error: ' . $e->getMessage());
+
+            Session::setFlash('error', 'Unable to update attendance.');
+        }
+
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+
+    public function saveMeetingFeedback(): void
+    {
+        $supervisorId = (int) $_SESSION['user_id'];
+
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $participantId = (int) ($_POST['participant_id'] ?? 0);
+
+        $redirect = BASE_URL . '/supervisor/meetings/view?id=' . $meetingId;
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            exit('Method Not Allowed');
+        }
+
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+            Session::setFlash('error', 'Invalid session. Please try again.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        if ($meetingId <= 0 || $participantId <= 0) {
+            Session::setFlash('error', 'Invalid meeting or participant.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        $strengths = trim($_POST['strengths'] ?? '');
+        $improvementAreas = trim($_POST['improvement_areas'] ?? '');
+        $requiredImprovements = trim($_POST['required_improvements'] ?? '');
+        $generalComments = trim($_POST['general_comments'] ?? '');
+
+        $fields = [
+            $strengths,
+            $improvementAreas,
+            $requiredImprovements,
+            $generalComments
+        ];
+
+        foreach ($fields as $field) {
+            if (strlen($field) > 10000) {
+                Session::setFlash('error', 'Feedback must not exceed 10,000 characters per field.');
+                header('Location: ' . $redirect);
+                exit;
+            }
+        }
+
+        if (implode('', $fields) === '') {
+            Session::setFlash('error', 'Please enter at least one feedback item.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        // Verify meeting ownership and participant membership.
+        $stmt = $db->prepare("
+        SELECT mp.participant_id
+        FROM meeting_participants mp
+        INNER JOIN supervision_meetings sm
+            ON sm.meeting_id = mp.meeting_id
+        WHERE mp.participant_id = ?
+          AND mp.meeting_id = ?
+          AND sm.supervisor_id = ?
+        LIMIT 1
+    ");
+
+        $stmt->execute([
+            $participantId,
+            $meetingId,
+            $supervisorId
+        ]);
+
+        if (!$stmt->fetch()) {
+            Session::setFlash('error', 'Meeting participant not found.');
+            header('Location: ' . BASE_URL . '/supervisor/meetings');
+            exit;
+        }
+
+        try {
+            $db->beginTransaction();
+
+            // Check whether feedback already exists for this participant.
+            $stmt = $db->prepare("
+            SELECT feedback_id
+            FROM meeting_feedback
+            WHERE participant_id = ?
+            LIMIT 1
+            FOR UPDATE
+        ");
+
+            $stmt->execute([$participantId]);
+            $existingFeedback = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+            if ($existingFeedback) {
+
+                $stmt = $db->prepare("
+                UPDATE meeting_feedback
+                SET
+                    strengths = ?,
+                    improvement_areas = ?,
+                    required_improvements = ?,
+                    general_comments = ?,
+                    feedback_date = NOW()
+                WHERE feedback_id = ?
+                  AND participant_id = ?
+            ");
+
+                $stmt->execute([
+                    $strengths,
+                    $improvementAreas,
+                    $requiredImprovements,
+                    $generalComments,
+                    (int) $existingFeedback['feedback_id'],
+                    $participantId
+                ]);
+
+            } else {
+
+                $stmt = $db->prepare("
+                INSERT INTO meeting_feedback
+                (
+                    participant_id,
+                    strengths,
+                    improvement_areas,
+                    required_improvements,
+                    general_comments,
+                    feedback_date
+                )
+                VALUES (?, ?, ?, ?, ?, NOW())
+            ");
+
+                $stmt->execute([
+                    $participantId,
+                    $strengths,
+                    $improvementAreas,
+                    $requiredImprovements,
+                    $generalComments
+                ]);
+            }
+
+            $db->commit();
+
+            Session::setFlash('success', 'Student feedback saved successfully.');
+
+        } catch (\Throwable $e) {
+
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            error_log('Meeting feedback save error: ' . $e->getMessage());
+
+            Session::setFlash('error', 'Unable to save student feedback.');
+        }
+
+        header('Location: ' . $redirect);
+        exit;
+    }
+
 }

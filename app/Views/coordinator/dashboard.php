@@ -45,7 +45,7 @@ $periodProgress = max(0, min(100, (int) $lifecycleSummary['period_progress']));
         <p class="eyebrow">Coordinator</p>
         <h1>Programme Overview</h1>
         <?php if ($activePeriod): ?>
-            <p class="lede">Monitoring research activities for
+            <p class="lede">Research activities for
                 <strong><?= $escape($activePeriod['name']) ?></strong>
             </p>
         <?php else: ?>
@@ -57,14 +57,13 @@ $periodProgress = max(0, min(100, (int) $lifecycleSummary['period_progress']));
 
 <?php if ($activePeriod): ?>
 
+    <hr class="section-divider">
+    
     <!-- 1. Student registration overview -->
     <section class="mb-5">
         <div class="card__head mb-4">
             <div>
-                <h2>Student Registration Overview</h2>
-                <p class="muted">Student eligibility and research project confirmation for
-                    <?= $escape($activePeriod['name']) ?>.
-                </p>
+                <h4>Student Registration</h4>
             </div>
         </div>
 
@@ -95,14 +94,13 @@ $periodProgress = max(0, min(100, (int) $lifecycleSummary['period_progress']));
         </div>
     </section>
 
+    <hr class="section-divider">
+
     <!-- 2. Supervisor allocation overview -->
     <section class="mb-5">
         <div class="card__head mb-4">
             <div>
-                <h2>Supervisor Allocation Overview</h2>
-                <p class="muted">View supervisors and their allocated research students for
-                    <?= $escape($activePeriod['name']) ?>.
-                </p>
+                <h4>Supervisor Allocation</h4>
             </div>
         </div>
 
@@ -184,12 +182,13 @@ $periodProgress = max(0, min(100, (int) $lifecycleSummary['period_progress']));
         </div>
     </section>
 
+        <hr class="section-divider">
+
     <!-- 3. Research lifecycle Gantt chart -->
     <section class="mb-5 rpms-lifecycle">
         <div class="card__head mb-4">
             <div>
-                <h2>Research Project Lifecycle</h2>
-                <p class="muted">Programme schedule and key research activities for <?= $escape($activePeriod['name']) ?>.
+                <h4>Research Project Lifecycle</h4>
                 </p>
             </div>
         </div>
@@ -249,8 +248,7 @@ $periodProgress = max(0, min(100, (int) $lifecycleSummary['period_progress']));
         <div class="rpms-gantt">
             <div class="rpms-gantt__heading">
                 <div>
-                    <h3>Programme Timeline</h3>
-                    <p class="muted">Scheduled lifecycle stages and published activities</p>
+                    <h4>Programme Timeline</h4>
                 </div>
             </div>
 

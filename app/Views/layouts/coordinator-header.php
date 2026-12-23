@@ -12,6 +12,7 @@
   <script src="<?= BASE_URL ?>/assets/js/main.js?v=2" defer></script>
   <script src="<?= BASE_URL ?>/assets/js/users.js?v=2" defer></script>
   <script src="<?= BASE_URL ?>/assets/js/research-period.js?v=2" defer></script>
+  <script src="<?= BASE_URL ?>/assets/js/confirm-modal.js" defer></script>
 </head>
 
 <body>
@@ -116,10 +117,10 @@
 
             <li>
               <a
-                href="<?= BASE_URL ?>/coordinator/deadlines"
-                <?= ($activePage ?? '') === 'deadlines' ? 'aria-current="page"' : '' ?>
+                href="<?= BASE_URL ?>/coordinator/milestones"
+                <?= ($activePage ?? '') === 'milestones' ? 'aria-current="page"' : '' ?>
               >
-                Deadlines
+                Milestones
               </a>
             </li>
 

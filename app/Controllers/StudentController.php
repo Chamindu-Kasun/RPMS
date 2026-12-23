@@ -189,6 +189,36 @@ class StudentController
             exit;
         }
 
+        // Retrieve the latest supervisor invitation for this project.
+        $latestInvitation = null;
+
+        if ($project) {
+
+            $config = require __DIR__ . '/../../config/config.php';
+            $db = \App\Core\Database::connection($config['db']);
+
+            $stmt = $db->prepare("
+        SELECT
+            si.invitation_id,
+            si.status AS invitation_status,
+            si.message,
+            si.response_comment,
+            si.sent_at,
+            si.responded_at,
+            u.full_name AS supervisor_name
+        FROM supervisor_invitations si
+        INNER JOIN users u
+            ON u.user_id = si.supervisor_id
+        WHERE si.project_id = ?
+        ORDER BY si.sent_at DESC, si.invitation_id DESC
+        LIMIT 1
+    ");
+
+            $stmt->execute([(int) $project['project_id']]);
+
+            $latestInvitation = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        }
+
         require_once __DIR__ . '/../Views/student/project.php';
     }
 
@@ -217,44 +247,53 @@ class StudentController
     |--------------------------------------------------------------------------
     */
 
-    public function inviteForm()
+    public function inviteForm(): void
     {
         $userId = (int) $_SESSION['user_id'];
 
         $projectModel = new Project();
         $project = $projectModel->getActiveByStudent($userId);
 
-        // HANDLE INVITATION POST
+        // Handle invitation submission.
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
                 Session::setFlash('error', 'Invalid session.');
-
                 header('Location: ' . BASE_URL . '/student/supervisor');
                 exit;
             }
 
             if (!$project) {
-                Session::setFlash(
-                    'error',
-                    'You must create a project first.'
-                );
-
+                Session::setFlash('error', 'You must create a project first.');
                 header('Location: ' . BASE_URL . '/student/project');
                 exit;
             }
 
-            if ($project['supervisor_id'] !== null) {
-                Session::setFlash(
-                    'error',
-                    'You already have a supervisor.'
-                );
-
+            if (!empty($project['supervisor_id'])) {
+                Session::setFlash('error', 'You already have a supervisor.');
                 header('Location: ' . BASE_URL . '/student/project');
                 exit;
             }
 
             $supervisorId = (int) ($_POST['supervisor_id'] ?? 0);
+            $message = trim($_POST['message'] ?? '');
+
+            // Validate supervisor.
+            if ($supervisorId <= 0) {
+                Session::setFlash('error', 'Please select a supervisor.');
+                header('Location: ' . BASE_URL . '/student/supervisor');
+                exit;
+            }
+
+            // Validate message length.
+            if (mb_strlen($message) > 1000) {
+                Session::setFlash(
+                    'error',
+                    'The message cannot exceed 1000 characters.'
+                );
+                header('Location: ' . BASE_URL . '/student/supervisor');
+                exit;
+            }
 
             $inviteModel = new Invitation();
 
@@ -263,12 +302,18 @@ class StudentController
                     'error',
                     'You already have a pending invitation.'
                 );
-
                 header('Location: ' . BASE_URL . '/student/dashboard');
                 exit;
             }
 
-            if ($inviteModel->create($project['project_id'], $supervisorId)) {
+            // Save invitation together with the student's message.
+            if (
+                $inviteModel->create(
+                    (int) $project['project_id'],
+                    $supervisorId,
+                    $message !== '' ? $message : null
+                )
+            ) {
 
                 $projectModel->updateStatus(
                     $project['project_id'],
@@ -283,6 +328,7 @@ class StudentController
 
                 header('Location: ' . BASE_URL . '/student/dashboard');
                 exit;
+
             } else {
 
                 Session::setFlash(
@@ -295,7 +341,7 @@ class StudentController
             }
         }
 
-        // SHOW INVITATION FORM
+        // Display invitation form.
         $userModel = new User();
         $supervisors = $userModel->getAllSupervisors();
 
@@ -346,11 +392,11 @@ class StudentController
         require_once __DIR__ . '/../Views/student/deadlines.php';
     }
 
-        /*
-    |--------------------------------------------------------------------------
-    | GIDEINES
-    |--------------------------------------------------------------------------
-    */
+    /*
+|--------------------------------------------------------------------------
+| GIDEINES
+|--------------------------------------------------------------------------
+*/
 
     public function guidelines()
     {
@@ -461,9 +507,107 @@ class StudentController
     |--------------------------------------------------------------------------
     */
 
-    public function meetings()
+    public function meetings(): void
     {
         $this->requireSupervisorAssignment();
+
+        $project = $this->activeProject;
+        $projectId = (int) $project['project_id'];
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        /*
+         * Retrieve only meetings in which this student's project
+         * is registered as a participant.
+         */
+        $stmt = $db->prepare("
+            SELECT
+                sm.meeting_id,
+                sm.title,
+                sm.scheduled_at,
+                sm.presentation_due_at,
+                sm.duration_minutes,
+                sm.venue,
+                sm.meeting_link,
+                sm.agenda,
+                sm.status,
+                u.full_name AS supervisor_name,
+
+                mp.participant_id,
+                mp.attendance_status,
+
+                latest.presentation_id,
+                latest.version_no,
+                latest.original_filename,
+                latest.submitted_at,
+                latest.is_late,
+
+                mf.feedback_id,
+                mf.feedback_date
+
+            FROM meeting_participants mp
+
+            INNER JOIN supervision_meetings sm
+                ON sm.meeting_id = mp.meeting_id
+
+            INNER JOIN users u
+                ON u.user_id = sm.supervisor_id
+
+            LEFT JOIN (
+                SELECT
+                    mp2.participant_id,
+                    mpr.presentation_id,
+                    mpr.version_no,
+                    mpr.original_filename,
+                    mpr.submitted_at,
+                    mpr.is_late
+                FROM meeting_participants mp2
+                INNER JOIN meeting_presentations mpr
+                    ON mpr.participant_id = mp2.participant_id
+                INNER JOIN (
+                    SELECT
+                        participant_id,
+                        MAX(version_no) AS latest_version
+                    FROM meeting_presentations
+                    GROUP BY participant_id
+                ) latest_version
+                    ON latest_version.participant_id = mpr.participant_id
+                   AND latest_version.latest_version = mpr.version_no
+            ) latest
+                ON latest.participant_id = mp.participant_id
+
+            LEFT JOIN meeting_feedback mf
+                ON mf.participant_id = mp.participant_id
+
+            WHERE mp.project_id = ?
+            ORDER BY sm.scheduled_at DESC, sm.meeting_id DESC
+        ");
+
+        $stmt->execute([$projectId]);
+        $meetings = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $upcomingMeetings = [];
+        $pastMeetings = [];
+
+        $now = time();
+
+        foreach ($meetings as $meeting) {
+            $scheduledTimestamp = strtotime($meeting['scheduled_at']);
+
+            if (
+                $meeting['status'] === 'SCHEDULED' &&
+                $scheduledTimestamp !== false &&
+                $scheduledTimestamp >= $now
+            ) {
+                $upcomingMeetings[] = $meeting;
+            } else {
+                $pastMeetings[] = $meeting;
+            }
+        }
+
+        $title = 'My Meetings';
+        $activePage = 'meetings';
 
         require_once __DIR__ . '/../Views/student/meetings.php';
     }
@@ -895,7 +1039,7 @@ class StudentController
         if (!in_array($extension, $allowedExtensions, true)) {
             throw new \RuntimeException(
                 'Invalid file format. Allowed formats: ' .
-                    implode(', ', $allowedExtensions)
+                implode(', ', $allowedExtensions)
             );
         }
 
@@ -934,7 +1078,7 @@ class StudentController
         if (!in_array($mimeType, $validMimeTypes, true)) {
             throw new \RuntimeException(
                 'The uploaded file does not appear to be a valid ' .
-                    strtoupper($extension) . ' file.'
+                strtoupper($extension) . ' file.'
             );
         }
 
@@ -1040,16 +1184,16 @@ class StudentController
 
         $storageRoot = realpath(
             $projectRoot .
-                DIRECTORY_SEPARATOR .
-                'storage' .
-                DIRECTORY_SEPARATOR .
-                'submissions'
+            DIRECTORY_SEPARATOR .
+            'storage' .
+            DIRECTORY_SEPARATOR .
+            'submissions'
         );
 
         $filePath = realpath(
             $projectRoot .
-                DIRECTORY_SEPARATOR .
-                $file['file_path']
+            DIRECTORY_SEPARATOR .
+            $file['file_path']
         );
 
         // Prevent access outside storage/submissions.
@@ -1083,8 +1227,8 @@ class StudentController
 
         header(
             'Content-Disposition: attachment; filename="' .
-                $downloadName .
-                '"'
+            $downloadName .
+            '"'
         );
 
         header('Content-Length: ' . filesize($filePath));
@@ -1213,4 +1357,615 @@ class StudentController
         // 8. Load student dashboard
         require_once __DIR__ . '/../Views/student/dashboard.php';
     }
+
+    /**
+     * Show details, presentation versions and supervisor feedback.
+     */
+    public function meetingDetails(): void
+    {
+        $this->requireSupervisorAssignment();
+        $meetingId = (int) ($_GET['id'] ?? 0);
+        $projectId = (int) $this->activeProject['project_id'];
+
+        if ($meetingId <= 0) {
+            http_response_code(404);
+            exit('Meeting not found.');
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        $stmt = $db->prepare("
+SELECT
+    sm.*,
+    mp.participant_id,
+    mp.attendance_status,
+    mp.participation_response,
+    mp.participation_reason,
+    u.full_name AS supervisor_name
+            FROM meeting_participants mp
+            INNER JOIN supervision_meetings sm ON sm.meeting_id = mp.meeting_id
+            INNER JOIN users u ON u.user_id = sm.supervisor_id
+            WHERE sm.meeting_id = ? AND mp.project_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$meetingId, $projectId]);
+        $meeting = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$meeting) {
+            http_response_code(404);
+            exit('Meeting not found.');
+        }
+
+        $participantId = (int) $meeting['participant_id'];
+
+        $stmt = $db->prepare("
+    SELECT presentation_id, original_filename, file_size,
+           is_late, submitted_at
+    FROM meeting_presentations
+    WHERE participant_id = ?
+    ORDER BY submitted_at DESC
+    LIMIT 1
+");
+        $stmt->execute([$participantId]);
+
+        $presentation = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        $presentations = $presentation ? [$presentation] : [];
+
+        $stmt = $db->prepare("
+            SELECT *
+            FROM meeting_feedback
+            WHERE participant_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$participantId]);
+        $feedback = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+
+        // Action items are not part of the RPMS meeting workflow.
+        $actionItems = [];
+
+        $title = 'Meeting Details';
+        $activePage = 'meetings';
+        $csrfToken = Csrf::generateToken();
+        require __DIR__ . '/../Views/student/meeting-details.php';
+    }
+
+    /**
+     * Save the student's meeting participation confirmation.
+     */
+    public function updateMeetingParticipation(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            exit('Method Not Allowed');
+        }
+
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $redirect = BASE_URL . '/student/meetings/view?id=' . $meetingId;
+
+        $this->requireSupervisorAssignment();
+
+        // Verify CSRF token.
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+            Session::setFlash(
+                'error',
+                'Your session has expired. Please try again.'
+            );
+
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        if ($meetingId <= 0) {
+            Session::setFlash('error', 'Invalid meeting.');
+            header('Location: ' . BASE_URL . '/student/meetings');
+            exit;
+        }
+
+        $response = $_POST['participation_response'] ?? '';
+        $reason = trim($_POST['participation_reason'] ?? '');
+
+        // Validate participation response.
+        if (
+            !in_array($response, [
+                'WILL_PARTICIPATE',
+                'WILL_NOT_PARTICIPATE'
+            ], true)
+        ) {
+            Session::setFlash(
+                'error',
+                'Please select a valid participation response.'
+            );
+
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        // A reason is mandatory when the student cannot participate.
+        if ($response === 'WILL_NOT_PARTICIPATE' && $reason === '') {
+            Session::setFlash(
+                'error',
+                'Please provide a reason for not participating.'
+            );
+
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        if (mb_strlen($reason) > 2000) {
+            Session::setFlash(
+                'error',
+                'The reason cannot exceed 2000 characters.'
+            );
+
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        try {
+            $db->beginTransaction();
+
+            // Verify meeting belongs to the student's active project.
+            // Lock the participant record while validating and updating.
+            $stmt = $db->prepare("
+            SELECT
+                mp.participant_id,
+                sm.status,
+                sm.scheduled_at
+            FROM meeting_participants mp
+            INNER JOIN supervision_meetings sm
+                ON sm.meeting_id = mp.meeting_id
+            WHERE sm.meeting_id = ?
+              AND mp.project_id = ?
+            LIMIT 1
+            FOR UPDATE
+        ");
+
+            $stmt->execute([
+                $meetingId,
+                (int) $this->activeProject['project_id']
+            ]);
+
+            $participant = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+            if (!$participant) {
+                throw new \RuntimeException(
+                    'Meeting not found or you do not have access to it.'
+                );
+            }
+
+            // Do not allow confirmation for cancelled meetings.
+            if ($participant['status'] === 'CANCELLED') {
+                throw new \RuntimeException(
+                    'Participation confirmation is unavailable for cancelled meetings.'
+                );
+            }
+
+            // Do not allow confirmation after the meeting has started.
+            $scheduledTimestamp = strtotime($participant['scheduled_at']);
+
+            if (
+                $scheduledTimestamp === false ||
+                $scheduledTimestamp <= time()
+            ) {
+                throw new \RuntimeException(
+                    'Participation confirmation is unavailable for past meetings.'
+                );
+            }
+
+            $participantId = (int) $participant['participant_id'];
+
+            // A presentation is mandatory for WILL_PARTICIPATE.
+            if ($response === 'WILL_PARTICIPATE') {
+
+                $stmt = $db->prepare("
+                SELECT COUNT(*)
+                FROM meeting_presentations
+                WHERE participant_id = ?
+            ");
+
+                $stmt->execute([$participantId]);
+
+                $hasPresentation = (int) $stmt->fetchColumn() > 0;
+
+                if (!$hasPresentation) {
+                    throw new \RuntimeException(
+                        'Please upload your presentation before confirming that you will participate.'
+                    );
+                }
+
+                $reason = null;
+
+            } else {
+                $reason = trim($reason);
+            }
+
+            // Save participation confirmation.
+            $stmt = $db->prepare("
+            UPDATE meeting_participants
+            SET
+                participation_response = ?,
+                participation_reason = ?
+            WHERE participant_id = ?
+              AND project_id = ?
+        ");
+
+            $stmt->execute([
+                $response,
+                $reason,
+                $participantId,
+                (int) $this->activeProject['project_id']
+            ]);
+
+            $db->commit();
+
+            Session::setFlash(
+                'success',
+                'Your meeting participation confirmation has been saved successfully.'
+            );
+
+        } catch (\Throwable $e) {
+
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            error_log(
+                'Meeting participation update error: ' . $e->getMessage()
+            );
+
+            Session::setFlash(
+                'error',
+                $e instanceof \RuntimeException
+                ? $e->getMessage()
+                : 'Unable to save your participation confirmation. Please try again.'
+            );
+        }
+
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+    /**
+     * Upload a versioned presentation for a meeting.
+     */
+    public function uploadMeetingPresentation(): void
+    {
+        $this->requireSupervisorAssignment();
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $redirect = BASE_URL . '/student/meetings/view?id=' . $meetingId;
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            header('Location: ' . BASE_URL . '/student/meetings');
+            exit;
+        }
+
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+            Session::setFlash('error', 'Your session has expired. Please try again.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+        $stmt = $db->prepare("
+            SELECT mp.participant_id, sm.presentation_due_at, sm.status
+            FROM meeting_participants mp
+            INNER JOIN supervision_meetings sm ON sm.meeting_id = mp.meeting_id
+            WHERE sm.meeting_id = ? AND mp.project_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$meetingId, (int) $this->activeProject['project_id']]);
+        $participant = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$participant || $participant['status'] === 'CANCELLED') {
+            Session::setFlash('error', 'This meeting is unavailable for presentation uploads.');
+            header('Location: ' . BASE_URL . '/student/meetings');
+            exit;
+        }
+
+        $upload = $_FILES['presentation'] ?? null;
+        $allowed = [
+            'pdf' => ['application/pdf'],
+            'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
+            'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip']
+        ];
+
+        if (
+            !$upload ||
+            ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK ||
+            empty($upload['tmp_name']) ||
+            !is_uploaded_file($upload['tmp_name']) ||
+            (int) $upload['size'] <= 0 ||
+            (int) $upload['size'] > 10 * 1024 * 1024
+        ) {
+            Session::setFlash('error', 'Choose a valid PDF, PPTX or DOCX file up to 10 MB.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $extension = strtolower(pathinfo($upload['name'], PATHINFO_EXTENSION));
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mimeType = $finfo->file($upload['tmp_name']);
+
+        if (!isset($allowed[$extension]) || !in_array($mimeType, $allowed[$extension], true)) {
+            Session::setFlash('error', 'The file must be a valid PDF, PPTX or DOCX document.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $projectRoot = dirname(__DIR__, 2);
+        $directory = $projectRoot . DIRECTORY_SEPARATOR . 'storage'
+            . DIRECTORY_SEPARATOR . 'meeting-presentations';
+
+        if (!is_dir($directory) && !mkdir($directory, 0750, true) && !is_dir($directory)) {
+            Session::setFlash('error', 'Unable to prepare secure file storage.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $storedFilename = bin2hex(random_bytes(16)) . '.' . $extension;
+        $destination = $directory . DIRECTORY_SEPARATOR . $storedFilename;
+
+        if (!move_uploaded_file($upload['tmp_name'], $destination)) {
+            Session::setFlash('error', 'Unable to save the uploaded file.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        try {
+            $db->beginTransaction();
+            $stmt = $db->prepare("
+                SELECT COALESCE(MAX(version_no), 0) + 1
+                FROM meeting_presentations
+                WHERE participant_id = ?
+                FOR UPDATE
+            ");
+            $stmt->execute([(int) $participant['participant_id']]);
+            $version = (int) $stmt->fetchColumn();
+
+            $isLate = strtotime($participant['presentation_due_at']) < time() ? 1 : 0;
+            $stmt = $db->prepare("
+                INSERT INTO meeting_presentations
+                    (participant_id, version_no, original_filename, stored_filename,
+                     file_path, mime_type, file_size, is_late)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([
+                (int) $participant['participant_id'],
+                $version,
+                basename($upload['name']),
+                $storedFilename,
+                'storage/meeting-presentations/' . $storedFilename,
+                $mimeType,
+                (int) $upload['size'],
+                $isLate
+            ]);
+            $db->commit();
+            Session::setFlash('success', 'Presentation uploaded successfully (version ' . $version . ').');
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            if (is_file($destination)) {
+                @unlink($destination);
+            }
+            error_log('Student meeting presentation upload: ' . $e->getMessage());
+            Session::setFlash('error', 'The presentation could not be saved. Please try again.');
+        }
+
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+    /**
+     * Download only a presentation belonging to the current student's project.
+     */
+    public function downloadMeetingPresentation(): void
+    {
+        $this->requireSupervisorAssignment();
+        $presentationId = (int) ($_GET['id'] ?? 0);
+
+        if ($presentationId <= 0) {
+            http_response_code(404);
+            exit('Presentation not found.');
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+        $stmt = $db->prepare("
+            SELECT mpr.file_path, mpr.original_filename
+            FROM meeting_presentations mpr
+            INNER JOIN meeting_participants mp ON mp.participant_id = mpr.participant_id
+            WHERE mpr.presentation_id = ? AND mp.project_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$presentationId, (int) $this->activeProject['project_id']]);
+        $file = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$file || empty($file['file_path'])) {
+            http_response_code(404);
+            exit('Presentation not found.');
+        }
+
+        $root = dirname(__DIR__, 2);
+        $storage = realpath($root . DIRECTORY_SEPARATOR . 'storage'
+            . DIRECTORY_SEPARATOR . 'meeting-presentations');
+        $path = realpath($root . DIRECTORY_SEPARATOR . $file['file_path']);
+
+        if (
+            !$storage || !$path ||
+            strpos($path, $storage . DIRECTORY_SEPARATOR) !== 0 ||
+            !is_file($path) || !is_readable($path)
+        ) {
+            http_response_code(404);
+            exit('File not found.');
+        }
+
+        $name = str_replace(["\r", "\n", '"'], '', basename($file['original_filename']));
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('Content-Length: ' . filesize($path));
+        header('X-Content-Type-Options: nosniff');
+        readfile($path);
+        exit;
+    }
+
+
+
+    /**
+     * Delete the student's current meeting presentation.
+     */
+    public function deleteMeetingPresentation(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            exit('Method Not Allowed');
+        }
+
+        $this->requireSupervisorAssignment();
+
+        $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+        $redirect = BASE_URL . '/student/meetings/view?id=' . $meetingId;
+
+        if ($meetingId <= 0) {
+            Session::setFlash('error', 'Invalid meeting.');
+            header('Location: ' . BASE_URL . '/student/meetings');
+            exit;
+        }
+
+        if (!Csrf::verifyToken($_POST['csrf_token'] ?? '')) {
+            Session::setFlash('error', 'Your session has expired. Please try again.');
+            header('Location: ' . $redirect);
+            exit;
+        }
+
+        $config = require __DIR__ . '/../../config/config.php';
+        $db = \App\Core\Database::connection($config['db']);
+
+        $projectRoot = dirname(__DIR__, 2);
+        $filePath = null;
+
+        try {
+            $db->beginTransaction();
+
+            // Verify that the presentation belongs to this student's project.
+            $stmt = $db->prepare("
+            SELECT
+                mp.participant_id,
+                mpr.presentation_id,
+                mpr.file_path
+            FROM meeting_participants mp
+            INNER JOIN meeting_presentations mpr
+                ON mpr.participant_id = mp.participant_id
+            WHERE mp.meeting_id = ?
+              AND mp.project_id = ?
+            LIMIT 1
+            FOR UPDATE
+        ");
+
+            $stmt->execute([
+                $meetingId,
+                (int) $this->activeProject['project_id']
+            ]);
+
+            $presentation = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+            if (!$presentation) {
+                throw new \RuntimeException(
+                    'Presentation not found.'
+                );
+            }
+
+            // Resolve and validate the physical file path.
+            $storageRoot = realpath(
+                $projectRoot . DIRECTORY_SEPARATOR .
+                'storage' . DIRECTORY_SEPARATOR .
+                'meeting-presentations'
+            );
+
+            $filePath = realpath(
+                $projectRoot . DIRECTORY_SEPARATOR .
+                $presentation['file_path']
+            );
+
+            if (
+                !$storageRoot ||
+                !$filePath ||
+                strpos(
+                    $filePath,
+                    $storageRoot . DIRECTORY_SEPARATOR
+                ) !== 0 ||
+                !is_file($filePath)
+            ) {
+                throw new \RuntimeException(
+                    'The presentation file could not be located safely.'
+                );
+            }
+
+            // Delete the presentation record.
+            $stmt = $db->prepare("
+            DELETE FROM meeting_presentations
+            WHERE presentation_id = ?
+        ");
+
+            $stmt->execute([
+                (int) $presentation['presentation_id']
+            ]);
+
+            // Reset participation confirmation if presentation was required.
+            $stmt = $db->prepare("
+            UPDATE meeting_participants
+            SET
+                participation_response = NULL,
+                participation_reason = NULL
+            WHERE participant_id = ?
+              AND participation_response = 'WILL_PARTICIPATE'
+        ");
+
+            $stmt->execute([
+                (int) $presentation['participant_id']
+            ]);
+
+            $db->commit();
+
+            // Delete the physical file after the database transaction.
+            if (is_file($filePath) && !@unlink($filePath)) {
+                error_log(
+                    'Unable to delete meeting presentation file: ' . $filePath
+                );
+            }
+
+            Session::setFlash(
+                'success',
+                'Presentation removed successfully. You can upload a replacement.'
+            );
+
+        } catch (\Throwable $e) {
+
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            error_log(
+                'Meeting presentation deletion error: ' . $e->getMessage()
+            );
+
+            Session::setFlash(
+                'error',
+                $e instanceof \RuntimeException
+                ? $e->getMessage()
+                : 'Unable to remove the presentation. Please try again.'
+            );
+        }
+
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+
 }

@@ -69,7 +69,6 @@ $studentStats = array_merge([
                             <th scope="col">Student</th>
                             <th scope="col">Registration No.</th>
                             <th scope="col">Research Project</th>
-                            <th scope="col">Status</th>
                             <th scope="col">Attention</th>
                         </tr>
                     </thead>
@@ -99,11 +98,6 @@ $studentStats = array_merge([
                                     <?php if (!empty($student['research_area'])): ?>
                                         <div class="muted"><?= $escape($student['research_area']) ?></div>
                                     <?php endif; ?>
-                                </td>
-                                <td>
-                                    <span class="badge <?= $escape($statusClass) ?>">
-                                        <?= $escape($statusLabels[$status] ?? ucwords(strtolower(str_replace('_', ' ', $status)))) ?>
-                                    </span>
                                 </td>
                                 <td>
                                     <?php if ($status === 'REVISION_REQUIRED'): ?>

@@ -18,7 +18,7 @@ class Submission
     /**
      * Get submission data for any configured submission.
      *
-     * $deadlineTitle must match the title in the deadlines table.
+     * $deadlineTitle must match the title of a period-specific record in the milestones table.
      */
     public function getSubmissionData(
         int $projectId,
@@ -31,19 +31,19 @@ class Submission
         // Get deadline and student extension.
         $stmt = $this->db->prepare("
             SELECT
-                d.deadline_id,
-                d.title,
-                d.description,
-                d.due_at,
-                d.deadline_type,
-                d.status,
-                COALESCE(e.extended_due_at, d.due_at) AS effective_due_at
-            FROM deadlines d
+                m.milestone_id AS deadline_id,
+                m.title,
+                m.description,
+                m.due_date AS due_at,
+                m.deadline_type,
+                m.status,
+                COALESCE(e.extended_due_at, m.due_date) AS effective_due_at
+            FROM milestones m
             LEFT JOIN extensions e
-                ON e.deadline_id = d.deadline_id
+                ON e.deadline_id = m.milestone_id
                 AND e.student_id = :student_id
-            WHERE d.period_id = :period_id
-              AND d.title = :deadline_title
+            WHERE m.period_id = :period_id
+              AND m.title = :deadline_title
             LIMIT 1
         ");
 
